@@ -627,6 +627,8 @@ try {
     Assert-True $failed 'Winget uninstall failure was hidden'
     $script:WingetCalls = @()
     $script:WingetUninstallExit = -1978335189
+    Update-WingetUtility -WhatIf
+    Assert-True ($script:WingetCalls.Count -eq 0) 'WhatIf invoked WinGet'
     Update-WingetUtility
     Assert-True (($script:WingetCalls -join ',') -eq 'jqlang.jq,BurntSushi.ripgrep.MSVC,Microsoft.Coreutils') 'WinGet utility selection changed'
     $script:WingetUninstallExit = 9

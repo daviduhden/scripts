@@ -1899,10 +1899,14 @@ function Add-WingetPin {
 }
 
 function Update-WingetUtility {
+    [CmdletBinding(SupportsShouldProcess)]
+    param()
+
     $winget = Get-Command 'winget.exe' -CommandType Application -ErrorAction Stop | Select-Object -First 1
     $PSNativeCommandUseErrorActionPreference = $false
     $failed = @()
     foreach ($id in 'jqlang.jq', 'BurntSushi.ripgrep.MSVC', 'Microsoft.Coreutils') {
+        if (-not $PSCmdlet.ShouldProcess($id, 'Install or upgrade with WinGet')) { continue }
         Write-Info "WinGet: installing or updating $id"
         & $winget.Source install --id $id --exact --source winget --silent --disable-interactivity --accept-package-agreements --accept-source-agreements | Out-Host
         # WinGet install upgrades existing packages. An up-to-date package
