@@ -13,9 +13,8 @@ set -euo pipefail
 # It supports only amd64, i386, arm64 and armhf
 # architectures (as per repository).
 #
-# Requirements: root privileges, network access, dpkg, curl, gpg,
-# mktemp, and ps. gpg must already be installed; apt-transport-https is
-# installed when missing.
+# Requirements: root privileges, network access, and base distribution tools.
+# APT supplies missing download and key verification tools before repository setup.
 #
 # Side effects:
 #  - Writes /usr/share/keyrings/purplei2p.gpg
@@ -259,9 +258,7 @@ run_setup() {
 
 main() {
 	require_root
-	require_cmd curl
 	require_cmd dpkg
-	require_cmd gpg
 	require_cmd mktemp
 	require_cmd ps
 	detect_apt_cmd
@@ -432,6 +429,10 @@ detect_arch_filter() {
 ensure_base_dependencies() {
 	log "Updating APT index for base repositories..."
 	"$APT_CMD" update
+
+	if ! command -v curl >/dev/null 2>&1; then
+		"$APT_CMD" install -y curl
+	fi
 
 	if ! command -v gpg >/dev/null 2>&1; then
 		log "Installing gnupg (for gpg)..."

@@ -8,8 +8,8 @@ set -euo pipefail
 # /etc/apt/keyrings. Supports Debian/Devuan (bookworm or newer)
 # and Ubuntu (jammy or newer).
 #
-# Requirements: root privileges, network access, dpkg, and either
-# curl or wget. apt-transport-https is installed when missing.
+# Requirements: root privileges, network access, and base distribution tools.
+# APT supplies missing download and key verification tools before repository setup.
 #
 # Side effects:
 #  - Writes /etc/apt/keyrings/githubcli-archive-keyring.gpg
@@ -207,9 +207,17 @@ detect_arch() {
 
 # Refresh the base index first so apt-transport-https can be resolved
 # from the distribution's own repositories if it is not installed.
-ensure_https_transport() {
+ensure_base_dependencies() {
 	log "Updating APT index for base repositories..."
 	"$APT_CMD" update
+
+	if ! command -v gpg >/dev/null 2>&1; then
+		"$APT_CMD" install -y gnupg
+	fi
+
+	if ! command -v curl >/dev/null 2>&1 && ! command -v wget >/dev/null 2>&1; then
+		"$APT_CMD" install -y curl
+	fi
 
 	if ! dpkg -s apt-transport-https >/dev/null 2>&1; then
 		log "Installing apt-transport-https..."
@@ -292,7 +300,7 @@ prepare_platform() {
 }
 
 run_setup() {
-	ensure_https_transport
+	ensure_base_dependencies
 	install_keyring
 	write_repo_source
 	install_gh

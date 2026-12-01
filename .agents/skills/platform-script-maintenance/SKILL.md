@@ -190,6 +190,9 @@ tool is missing, report the check as skipped rather than passed.
   Treat Bun as an explicit target and keep it outside the default agent list.
   Keep xerj release verification before publication. Test a replacement with
   an existing binary and check that no backup file appears in its directory.
+- Debian repository installers must bootstrap the downloader and GPG from
+  the base repositories before fetching or checking a signing key. Account
+  for external decompressors invoked by tar.
 - The Debian and SecureBlue `update-ai-clis` wrappers use the same private
   Linux helper. Debian installs globally: its wrapper re-execs the whole
   helper through `sudo`, the helper requires root there, publishes launchers in

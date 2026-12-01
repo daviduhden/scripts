@@ -278,6 +278,7 @@ resolve_lws_account() {
 check_prereqs() {
 	require_cmd curl
 	require_cmd tar
+	require_cmd bzip2
 	require_cmd awk
 	require_cmd systemctl
 	require_cmd install
@@ -294,17 +295,17 @@ check_prereqs() {
 	fi
 }
 
-# Install only missing monero-lws build packages, and only when LWS was
-# requested and the dpkg/apt tooling is available. This is a no-op
-# otherwise.
-ensure_lws_build_dependencies() {
+# tar invokes bzip2 to unpack the CLI release. LWS build tools are optional.
+ensure_package_dependencies() {
 	local -a missing=()
 
-	[[ ${INSTALL_OR_UPDATE_LWS} -eq 1 ]] || return 0
+	local package packages=''
+	if ! command -v bzip2 >/dev/null 2>&1; then missing+=(bzip2); fi
+	if [[ ${INSTALL_OR_UPDATE_LWS} -eq 1 ]]; then packages=$LWS_BUILD_PACKAGES; fi
 	command -v dpkg-query >/dev/null 2>&1 || return 0
 	command -v apt-get >/dev/null 2>&1 || return 0
 
-	for package in $LWS_BUILD_PACKAGES; do
+	for package in $packages; do
 		if ! dpkg-query -W \
 			-f='${Status}' "$package" \
 			2>/dev/null |
@@ -317,8 +318,8 @@ ensure_lws_build_dependencies() {
 		return 0
 	fi
 
-	log "Installing missing monero-lws" \
-		"build dependencies: ${missing[*]}"
+	log "Installing missing Monero" \
+		"dependencies: ${missing[*]}"
 	apt-get update
 	apt-get install -y --no-install-recommends \
 		"${missing[@]}"
@@ -1374,7 +1375,7 @@ main() {
 	parse_args "$@"
 	require_root
 	resolve_lws_account
-	ensure_lws_build_dependencies
+	ensure_package_dependencies
 	check_prereqs
 	run_update
 }

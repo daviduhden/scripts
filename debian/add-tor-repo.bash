@@ -11,11 +11,9 @@ set -euo pipefail
 # It is intended for Debian-based distributions (Debian/Devuan) only.
 # It supports only amd64 and arm64 architectures (as per repository).
 #
-# Requirements: root privileges, network access, dpkg, curl, and ps.
-# gnupg, apt-transport-https, and apt-transport-tor are installed when
-# missing. The script asks interactively whether to use the onion or
-# HTTPS repository; when no input is available, the default (onion)
-# is selected automatically.
+# Requirements: root privileges, network access, and base distribution tools.
+# APT supplies missing download and key verification tools before repository setup.
+# The onion repository is the default when the interactive prompt has no input.
 #
 # Side effects:
 #  - Writes /usr/share/keyrings/deb.torproject.org-keyring.gpg
@@ -339,6 +337,10 @@ ensure_base_dependencies() {
 	log "Updating APT index for base repositories..."
 	"$APT_CMD" update
 
+	if ! command -v curl >/dev/null 2>&1; then
+		"$APT_CMD" install -y curl
+	fi
+
 	if ! command -v gpg >/dev/null 2>&1; then
 		log "Installing gnupg (for gpg)..."
 		"$APT_CMD" install -y gnupg
@@ -629,7 +631,6 @@ enable_and_start_tor() {
 
 main() {
 	require_root
-	require_cmd curl
 	require_cmd dpkg
 	require_cmd ps
 	detect_apt_cmd
