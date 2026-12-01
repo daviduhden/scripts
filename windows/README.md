@@ -106,6 +106,9 @@ the upstream release asset SHA-256 before publishing.
 Cached release packages record the verified archive digest and packaged file
 hashes. A mismatched cache is bypassed, and pruning applies only to complete
 packages attributable to the updater. Version probes have time and output limits.
+The updater uses jq when available to select GitHub release assets.
+OpenCode history cleanup uses it to extract session IDs. Both operations also
+work with PowerShell alone.
 GitHub rate limiting can prevent a release lookup. Claude verifies the manifest
 size and SHA-256 and requires a valid Authenticode signature from
 `Anthropic, PBC`. A selected native distribution has no external requirement

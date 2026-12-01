@@ -640,6 +640,25 @@ function Get-RemoteText {
     return (Invoke-WebRequest -Uri $Uri -UseBasicParsing -TimeoutSec 60 -Headers $Headers).Content
 }
 
+# Restrict large release responses to the requested assets before converting
+# them to objects. Check mode and standalone installs can run before jq exists.
+function Get-ReleaseAsset {
+    param([string]$Json, [string]$Name)
+
+    $jq = Get-Command jq.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($jq) {
+        $OutputEncoding = [Text.UTF8Encoding]::new($false)
+        $filter = 'if length == 1 then [.[0].assets[] | select(.name == $name)] else error(1) end'
+        $selected = $Json | & $jq.Source -aces --arg name $Name $filter
+        if ($LASTEXITCODE -ne 0) { throw 'jq could not read GitHub release assets.' }
+        foreach ($asset in (ConvertFrom-Json -InputObject $selected)) { $asset }
+    }
+    else {
+        $release = ConvertFrom-Json -InputObject $Json
+        $release.assets | Where-Object { $_.name -ceq $Name }
+    }
+}
+
 function Get-GitHubStableVersion {
     param([string]$Uri)
 
@@ -894,8 +913,8 @@ function Install-OpenCode {
         throw 'Invalid OpenCode release version.'
     }
     $asset = if ($platform -eq 'x64') { 'opencode-windows-x64-baseline.zip' } else { "opencode-windows-$platform.zip" }
-    $release = (Get-RemoteText -Uri "https://api.github.com/repos/anomalyco/opencode/releases/tags/v$version") | ConvertFrom-Json
-    $assets = @($release.assets | Where-Object { $_.name -ceq $asset })
+    $metadata = Get-RemoteText -Uri "https://api.github.com/repos/anomalyco/opencode/releases/tags/v$version"
+    $assets = @(Get-ReleaseAsset $metadata $asset)
     if ($assets.Count -ne 1 -or $assets[0].digest -cnotmatch '^sha256:[0-9a-f]{64}$') {
         throw 'Expected one OpenCode release asset with a published SHA-256 digest.'
     }
@@ -1065,8 +1084,8 @@ function Install-Crush {
         throw 'Invalid Crush release version.'
     }
     $asset = "crush_${version}_Windows_$target.zip"
-    $release = (Get-RemoteText -Uri "https://api.github.com/repos/charmbracelet/crush/releases/tags/v$version") | ConvertFrom-Json
-    $assets = @($release.assets | Where-Object { $_.name -ceq $asset })
+    $metadata = Get-RemoteText -Uri "https://api.github.com/repos/charmbracelet/crush/releases/tags/v$version"
+    $assets = @(Get-ReleaseAsset $metadata $asset)
     if ($assets.Count -ne 1 -or $assets[0].digest -cnotmatch '^sha256:[0-9a-f]{64}$') {
         throw 'Expected one Crush release asset with a published SHA-256 digest.'
     }
@@ -1332,8 +1351,8 @@ function Install-Codex {
     $target = Get-CodexTarget
     $tag = "rust-v$Version"
     $name = "codex-package-$target.tar.gz"
-    $release = Get-RemoteText -Uri "https://api.github.com/repos/openai/codex/releases/tags/$tag" | ConvertFrom-Json
-    $asset = @($release.assets | Where-Object { $_.name -ceq $name })
+    $metadata = Get-RemoteText -Uri "https://api.github.com/repos/openai/codex/releases/tags/$tag"
+    $asset = @(Get-ReleaseAsset $metadata $name)
     $url = "https://github.com/openai/codex/releases/download/$tag/$name"
     if ($asset.Count -ne 1 -or $asset[0].browser_download_url -cne $url -or $asset[0].digest -cnotmatch '^sha256:[0-9a-f]{64}$') {
         throw 'No canonical Codex package with a published SHA-256 digest is available for this version.'
@@ -1407,8 +1426,8 @@ function Install-CopilotCli {
     param([string]$Version)
 
     $assetName = "copilot-win32-$(Get-PlatformTag).zip"
-    $release = Get-RemoteText -Uri "https://api.github.com/repos/github/copilot-cli/releases/tags/v$Version" | ConvertFrom-Json
-    $assets = @($release.assets | Where-Object { $_.name -ceq $assetName })
+    $metadata = Get-RemoteText -Uri "https://api.github.com/repos/github/copilot-cli/releases/tags/v$Version"
+    $assets = @(Get-ReleaseAsset $metadata $assetName)
     $url = "https://github.com/github/copilot-cli/releases/download/v$Version/$assetName"
     if ($assets.Count -ne 1 -or $assets[0].browser_download_url -cne $url -or
         $assets[0].digest -cnotmatch '^sha256:[0-9a-f]{64}$') {
@@ -1520,14 +1539,15 @@ function Get-SwivalLatestVersion {
 }
 
 function Get-SwivalUv {
-    $release = Get-RemoteText -Uri 'https://api.github.com/repos/astral-sh/uv/releases/latest' | ConvertFrom-Json
+    $metadata = Get-RemoteText -Uri 'https://api.github.com/repos/astral-sh/uv/releases/latest'
+    $release = ConvertFrom-Json -InputObject $metadata
     $version = ConvertTo-NormalizedVersion $release.tag_name
     if ($release.draft -or $release.prerelease -or -not (Test-StableVersionAtLeast $version $version)) {
         throw 'Astral did not return a valid stable uv release.'
     }
     $asset = 'uv-x86_64-pc-windows-msvc.zip'
     $url = "https://github.com/astral-sh/uv/releases/download/$version/$asset"
-    $assets = @($release.assets | Where-Object { $_.name -ceq $asset })
+    $assets = @(Get-ReleaseAsset $metadata $asset)
     if ($assets.Count -ne 1 -or $assets[0].browser_download_url -cne $url -or
         $assets[0].digest -cnotmatch '^sha256:[0-9a-f]{64}$') {
         throw 'Expected one official Astral uv asset with a published SHA-256 digest.'
@@ -1786,8 +1806,8 @@ function Install-Bun {
     }
     $asset = "bun-windows-$platform.zip"
 
-    $release = Get-RemoteText -Uri "https://api.github.com/repos/oven-sh/bun/releases/tags/bun-v$version" | ConvertFrom-Json
-    $assets = @($release.assets | Where-Object { $_.name -ceq $asset })
+    $metadata = Get-RemoteText -Uri "https://api.github.com/repos/oven-sh/bun/releases/tags/bun-v$version"
+    $assets = @(Get-ReleaseAsset $metadata $asset)
     if ($assets.Count -ne 1 -or $assets[0].digest -cnotmatch '^sha256:[0-9a-f]{64}$') {
         throw 'Expected one Bun release asset with a published SHA-256 digest.'
     }

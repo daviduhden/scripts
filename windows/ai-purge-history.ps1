@@ -191,6 +191,8 @@ function Clear-OpenCodeSession {
 
     $ErrorActionPreference = 'Continue'
     $PSNativeCommandUseErrorActionPreference = $false
+    $jq = Get-Command jq.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    $OutputEncoding = [Text.UTF8Encoding]::new($false)
     $previous = ''
     while ($true) {
         $global:LASTEXITCODE = 0
@@ -202,7 +204,13 @@ function Clear-OpenCodeSession {
         if (-not $batch.StartsWith('[') -or -not $batch.EndsWith(']')) {
             throw 'OpenCode returned an invalid session list.'
         }
-        try { $rows = @(ConvertFrom-Json -InputObject $batch -ErrorAction Stop) }
+        try {
+            if ($jq) {
+                $batch = $batch | & $jq.Source -aces 'if length == 1 then (.[0] | map({id})) else error(1) end'
+                if ($LASTEXITCODE -ne 0) { throw 'jq rejected the session list.' }
+            }
+            $rows = @(ConvertFrom-Json -InputObject $batch -ErrorAction Stop)
+        }
         catch { throw 'OpenCode returned an invalid session list.' }
         $ids = @(foreach ($row in $rows) {
                 if ($row.id -isnot [string] -or $row.id -cnotmatch '\Ases_[a-zA-Z0-9]+\z') {

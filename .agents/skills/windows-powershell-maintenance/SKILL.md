@@ -194,6 +194,10 @@ already-installed PSScriptAnalyzer; it does not install it.
   Maintain jq, ripgrep MSVC, and Microsoft Coreutils through exact WinGet
   IDs on update runs. Keep check mode read-only and preserve WinGet Links
   on PATH for tools that still use it.
+  Prefer jq for selecting release assets and projecting OpenCode session lists.
+  Pass external values with `--arg`, send UTF-8 input, and request ASCII-escaped
+  JSON output for Windows PowerShell. Keep a PowerShell fallback when jq is
+  absent. Preserve duplicate-key checks before rewriting xerj configurations.
 - Use the canonical Codex package archive with bundled launchers, ripgrep
   and sandbox resources. Validate tar member types and paths, check the
   manifest and required binaries, and verify the staged CLI before switching
