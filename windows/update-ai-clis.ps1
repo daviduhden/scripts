@@ -22,7 +22,7 @@ param(
 
     [switch]$Check,
 
-    [switch]$RemoveWinget = $true,
+    [switch]$RemoveWinget,
 
     [switch]$Wrappers,
 
@@ -33,7 +33,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $script:Force = $Force
-$script:RemoveWinget = $RemoveWinget
+$script:RemoveWinget = -not $PSBoundParameters.ContainsKey('RemoveWinget') -or $RemoveWinget
 $script:Wrappers = $Wrappers
 $script:StableAgents = @('opencode', 'codex', 'crush', 'copilot-cli', 'claude', 'swival')
 $script:SemVerCore = '(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)'

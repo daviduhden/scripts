@@ -132,6 +132,8 @@ already-installed PSScriptAnalyzer; it does not install it.
   BUN_INSTALL or %USERPROFILE%\.bun. Bun is an explicit compatibility target.
   User-scope WinGet cleanup defaults on for Bun and selected agents with a
   known package ID. Honor `-RemoveWinget:$false`. Verify the managed executable first.
+  Use parameter binding to distinguish an omitted cleanup switch from explicit
+  false.
   The dispatch fixture defines its own version probe. Keep progress on the
   information stream so it cannot become part of a function's result.
   Capture the previous Codex directory type before swapping paths, because
