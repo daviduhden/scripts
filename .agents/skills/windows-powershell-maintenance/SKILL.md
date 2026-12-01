@@ -198,6 +198,9 @@ already-installed PSScriptAnalyzer; it does not install it.
   executables on PATH. This works after uninstalling a WinGet copy. Preserve
   existing conflicting pins and report the failure. Pin uv only when the
   updater owns the visible launcher, and keep WinGet-managed utilities unpinned.
+  Resolve GitHub CLI for xerj only when attestation is selected. If WinGet
+  installs it, check the persistent PATH as well as the current process
+  before running the verifier.
   Prefer jq for selecting release assets and projecting OpenCode session lists.
   Pass external values with `--arg`, send UTF-8 input, and request ASCII-escaped
   JSON output for Windows PowerShell. Keep a PowerShell fallback when jq is

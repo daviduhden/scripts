@@ -147,6 +147,10 @@ the updater owns the visible uv launcher. Swival has no WinGet catalog ID.
 jq, ripgrep and Microsoft Coreutils remain eligible for bulk upgrades.
 Check mode does not change pins.
 
+On Windows, `update-xerj -VerifyAttestation` uses WinGet to install
+`GitHub.cli` if `gh.exe` is missing. Release attestation must succeed before
+the updater extracts the binary.
+
 `-UpdateCodexDaemon` opts in to the
 [Codex daemon lifecycle command](https://github.com/openai/codex/blob/main/codex-rs/app-server-daemon/README.md)
 when selecting managed Codex. The daemon package updates separately and

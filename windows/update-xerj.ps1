@@ -214,6 +214,28 @@ function ConvertTo-BashLiteral {
     return "'" + $Value.Replace("'", "'\''") + "'"
 }
 
+function Get-XerjGitHubCli {
+    $gh = Get-Command gh.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($gh) { return $gh.Source }
+    $winget = Get-Command winget.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1
+    $PSNativeCommandUseErrorActionPreference = $false
+    & $winget.Source install --id GitHub.cli --exact --source winget --silent --disable-interactivity --accept-package-agreements --accept-source-agreements | Out-Host
+    if ($LASTEXITCODE -notin 0, -1978335189) { throw "WinGet could not install GitHub CLI (exit code $LASTEXITCODE)." }
+    $gh = Get-Command gh.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($gh) { return $gh.Source }
+    # WinGet can update the persistent PATH without updating this process.
+    foreach ($scope in 'Machine', 'User') {
+        foreach ($dir in ([Environment]::GetEnvironmentVariable('Path', $scope) -split ';')) {
+            if (-not $dir) { continue }
+            $dir = [Environment]::ExpandEnvironmentVariables($dir.Trim().Trim('"'))
+            if (-not [IO.Path]::IsPathRooted($dir)) { continue }
+            $candidate = Join-Path $dir 'gh.exe'
+            if (Test-Path -LiteralPath $candidate -PathType Leaf) { return $candidate }
+        }
+    }
+    throw 'GitHub CLI is still unavailable after the WinGet install.'
+}
+
 function Get-XerjLatestTag {
     # Follow the public redirect instead of consuming the shared GitHub API quota.
     $response = Invoke-WebRequest -Uri 'https://github.com/xerj-org/xerj/releases/latest' -Method Head -TimeoutSec 60 -UseBasicParsing
@@ -722,8 +744,8 @@ try {
         throw 'SHA-256 mismatch; refusing installation.'
     }
     if ($VerifyAttestation) {
-        $gh = Get-Command gh -CommandType Application -ErrorAction Stop | Select-Object -First 1
-        & $gh.Source release verify-asset -R github.com/xerj-org/xerj $tag $archive
+        $gh = Get-XerjGitHubCli
+        & $gh release verify-asset -R github.com/xerj-org/xerj $tag $archive
         if ($LASTEXITCODE -ne 0) { throw 'GitHub release attestation verification failed.' }
     }
     # Read only the expected entry; do not extract archive paths.
