@@ -241,20 +241,20 @@ brew_cmd_path() {
 # linked against Homebrew's OpenSSL. When Homebrew is unavailable
 # the system OpenSSL (already in the loader's default search path)
 # is used instead.
-ensure_openssl_deps() {
+ensure_build_deps() {
 	ensure_brew_path || true
 
 	local brew_cmd
 	brew_cmd="$(brew_cmd_path)"
 
 	if [[ -z $brew_cmd ]]; then
-		log "Homebrew not found; using the system OpenSSL."
+		log "Homebrew not found; using system OpenSSL and SQLite."
 		ensure_patchelf_rpm_ostree
 		return 0
 	fi
 
 	local formula
-	for formula in openssl patchelf; do
+	for formula in openssl sqlite patchelf; do
 		if "$brew_cmd" list --formula "$formula" >/dev/null 2>&1; then
 			log "$formula is already installed with Homebrew."
 		else
@@ -336,34 +336,11 @@ openssl_libdir() {
 	return 1
 }
 
-link_openssl() {
-	local binary="$1" libdir
-
-	[[ -f $binary ]] || return 0
-
-	if ! libdir="$(openssl_libdir)"; then
-		warn "OpenSSL libraries not found; skipping" \
-			"rpath for $binary."
-		return 0
-	fi
-
-	if ! command -v patchelf >/dev/null 2>&1; then
-		if is_default_libdir "$libdir"; then
-			log "Skipping rpath for $binary; $libdir" \
-				"is in the default library search" \
-				"path."
-		else
-			warn "patchelf not found; skipping rpath for" \
-				"$binary."
-		fi
-		return 0
-	fi
-
-	log "Linking $binary against OpenSSL ($libdir)..."
-	if ! patchelf --set-rpath "$libdir" "$binary"; then
-		error "Failed to set rpath on $binary."
-		return 1
-	fi
+set_library_path() {
+	local binary="$1" rpath="$2"
+	[[ -n $rpath ]] || return 0
+	log "Setting runtime library path for $binary to $rpath."
+	patchelf --set-rpath "$rpath" "$binary"
 }
 
 # Read the version that `cargo install --list` reports for a crate, stripping
@@ -454,7 +431,7 @@ install_or_update_arti() {
 
 	if [[ $updated -eq 1 ]]; then
 		if [[ -x "$CARGO_BIN_DIR/arti" ]]; then
-			link_openssl "$CARGO_BIN_DIR/arti"
+			set_library_path "$CARGO_BIN_DIR/arti" "$1"
 			log "Installing arti binary into" \
 				"/usr/local/bin" \
 				"(may require root)..."
@@ -511,7 +488,7 @@ install_or_update_oniux() {
 
 	if [[ $updated -eq 1 ]]; then
 		if [[ -x "$CARGO_BIN_DIR/oniux" ]]; then
-			link_openssl "$CARGO_BIN_DIR/oniux"
+			set_library_path "$CARGO_BIN_DIR/oniux" "$1"
 			log "Installing oniux binary into" \
 				"/usr/local/bin" \
 				"(may require root)..."
@@ -535,18 +512,31 @@ check_prereqs() {
 	require_cmd mktemp
 	ensure_rust
 	ensure_git
-	ensure_openssl_deps
+	ensure_build_deps
 }
 
 run_update() {
-	local libdir
+	local libdir brew_cmd sqlite_prefix rpath=''
 	if libdir="$(openssl_libdir)" && ! is_default_libdir "$libdir"; then
+		rpath="$libdir"
 		export OPENSSL_DIR="${libdir%/lib}"
 		export PKG_CONFIG_PATH="$libdir/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
 	fi
+	brew_cmd="$(brew_cmd_path)"
+	if [[ -n $brew_cmd ]]; then
+		sqlite_prefix="$("$brew_cmd" --prefix sqlite)"
+		if [[ ! -f $sqlite_prefix/lib/libsqlite3.so || ! -f $sqlite_prefix/include/sqlite3.h ]]; then
+			error "Missing Homebrew SQLite development files under $sqlite_prefix."
+			return 1
+		fi
+		export SQLITE3_LIB_DIR="$sqlite_prefix/lib"
+		export SQLITE3_INCLUDE_DIR="$sqlite_prefix/include"
+		export PKG_CONFIG_PATH="$SQLITE3_LIB_DIR/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+		rpath="${rpath:+$rpath:}$SQLITE3_LIB_DIR"
+	fi
 	mkdir -p "$CARGO_BIN_DIR"
-	install_or_update_arti
-	install_or_update_oniux
+	install_or_update_arti "$rpath"
+	install_or_update_oniux "$rpath"
 	log "Done. Make sure /usr/local/bin is in your PATH."
 }
 

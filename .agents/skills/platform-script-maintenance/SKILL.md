@@ -132,6 +132,9 @@ tool is missing, report the check as skipped rather than passed.
 - Build the SecureBlue Arti binary from `crates/arti` in a non-recursive
   checkout. Cargo's Git installer also fetches the test corpus, whose pinned
   revision can be unavailable even for a release tag.
+  Keep SQLite dynamically linked. With Homebrew, resolve the sqlite formula
+  for Cargo's SQLite headers and libraries and include its stable opt/lib
+  directory alongside OpenSSL in the installed binaries' runtime path.
 - For Arti and oniux builds using Homebrew OpenSSL, pass the keg prefix to
   Cargo via `OPENSSL_DIR` and prepend its pkg-config directory. Use the same
   keg for the installed binary's runtime library path.
