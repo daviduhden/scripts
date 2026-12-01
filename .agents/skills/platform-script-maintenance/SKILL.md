@@ -132,6 +132,9 @@ tool is missing, report the check as skipped rather than passed.
 - Build the SecureBlue Arti binary from `crates/arti` in a non-recursive
   checkout. Cargo's Git installer also fetches the test corpus, whose pinned
   revision can be unavailable even for a release tag.
+- For Arti and oniux builds using Homebrew OpenSSL, pass the keg prefix to
+  Cargo via `OPENSSL_DIR` and prepend its pkg-config directory. Use the same
+  keg for the installed binary's runtime library path.
 - Arti installation preserves existing TOML unless `--replace-config` is
   selected. TOML validation and unit rendering are delegated to the standalone
   `secureblue/arti-config.pl` helper (installed with the SecureBlue target),

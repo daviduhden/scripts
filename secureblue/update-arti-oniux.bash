@@ -539,6 +539,11 @@ check_prereqs() {
 }
 
 run_update() {
+	local libdir
+	if libdir="$(openssl_libdir)" && ! is_default_libdir "$libdir"; then
+		export OPENSSL_DIR="${libdir%/lib}"
+		export PKG_CONFIG_PATH="$libdir/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+	fi
 	mkdir -p "$CARGO_BIN_DIR"
 	install_or_update_arti
 	install_or_update_oniux
