@@ -252,6 +252,8 @@ already-installed PSScriptAnalyzer; it does not install it.
   startup on Windows within the timeout. Cache the process handle before
   waiting and require a confirmed zero exit code. Check the output file size
   before reading the banner.
+  Resolve each selected client command to one command record before invocation;
+  multiple PATH matches must not be passed as a single executable name.
 - The validator now checks that `psfmt.ps1` exists and declares PowerShell 7,
   and that the launcher mentions `pwsh.exe` and `powershell.exe`. It still does
   not execute any of them.

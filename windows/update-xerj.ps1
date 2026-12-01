@@ -671,7 +671,8 @@ try {
     if (-not $BinaryOnly) {
         $requested = if ($selected) { $selected | Select-Object -Unique } else { $clients.Keys }
         foreach ($client in $requested) {
-            $command = Get-Command $clients[$client] -CommandType Application, ExternalScript -ErrorAction SilentlyContinue
+            $command = Get-Command $clients[$client] -CommandType Application, ExternalScript -ErrorAction SilentlyContinue |
+                Select-Object -First 1
             if ($client -eq 'crush' -and $command -and -not (Test-CrushShellConfig $command)) {
                 $reason = 'Crush 0.88.0 or newer is required for crushrc MCP registration.'
                 if ($selected) { throw $reason }

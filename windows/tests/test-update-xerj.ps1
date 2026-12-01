@@ -96,7 +96,8 @@ function Get-Command {
     if ($Name -in @('copilot', 'claude')) { return 'must-not-execute-fixture-client' }
     if ($Name -eq 'swival') { return [pscustomobject]@{ Source = $swivalFixture } }
     if ($Name -in @('codex', 'opencode', 'crush')) {
-        return (Microsoft.PowerShell.Core\Get-Command $Name -CommandType Function)
+        Microsoft.PowerShell.Core\Get-Command $Name -CommandType Function
+        return 'shadowed-fixture-command'
     }
     if ($Name -eq 'ConvertFrom-Json' -and $global:xerjTestLegacyJson) {
         return [pscustomobject]@{ Parameters = @{} }
