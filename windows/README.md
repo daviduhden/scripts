@@ -98,8 +98,9 @@ the Windows ARM64 wheels needed for this isolated installation.
 
 All agent binaries, Swival's uv-managed Python, and managed launchers are
 installed under the current user's `%LOCALAPPDATA%\Programs` tree. WinGet is
-not used to install agents or their dependencies; `-RemoveWinget` only removes
-selected user-scope copies after the local installation is verified. Required
+used to install or upgrade jq, ripgrep (MSVC), and Microsoft Coreutils on
+every update. Selected agents with a known WinGet ID migrate to the managed
+installation. Cleanup targets the current user's package after verification. Required
 runtime components are bundled or managed privately. The GitHub paths verify
 the upstream release asset SHA-256 before publishing.
 Cached release packages record the verified archive digest and packaged file
@@ -119,9 +120,8 @@ paths under the user profile are added to the current and persistent user PATH
 when needed. Existing entries and the registry value type are preserved.
 When a verified managed executable is present, it becomes the update target even
 if an external installation shadows it; the external installation is reported
-and left untouched. Resolve the external installation through its original
-package manager, or use `-RemoveWinget` where supported, if it should be
-removed. Launch a new terminal session after PATH changes.
+and the managed directory takes precedence in the user and process PATH.
+External copies from other package managers remain under their control. Launch a new terminal session after PATH changes.
 
 `-Check` reports versions without installing or changing PATH. Exit status is
 `0` for success, `1` when a selected operation or verification fails, and
@@ -132,8 +132,9 @@ The Windows launcher also accepts legacy `-Target`, explicit `bun` selection,
 pins `-OpenCodeVersion`, `-CodexVersion`, and `-CrushVersion`, and `-Force`.
 Codex pins require a release with the canonical Windows package archive.
 `-Wrappers` adds opt-in PowerShell profile wrappers for OpenCode and Codex.
-`-RemoveWinget` opts in to removing old WinGet copies of selected OpenCode,
-Codex, Crush, or Bun after verifying the managed executable. Bun uses
+WinGet cleanup defaults to enabled for OpenCode, Codex, Crush, Copilot CLI,
+Claude Code, and explicitly selected Bun. Pass `-RemoveWinget:$false` to
+retain WinGet copies. Bun uses
 [official direct downloads](https://bun.com/docs/installation) under
 `BUN_INSTALL` or `%USERPROFILE%\.bun`.
 

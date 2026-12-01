@@ -22,7 +22,7 @@ param(
 
     [switch]$Check,
 
-    [switch]$RemoveWinget,
+    [switch]$RemoveWinget = $true,
 
     [switch]$Wrappers,
 
@@ -1865,11 +1865,25 @@ function Get-BunLatestVersion {
     return $version
 }
 # ---------------------------------------------------------------------------
-# winget (optional CLI cleanup)
+# WinGet utilities and user-scope migration
 # ---------------------------------------------------------------------------
+function Update-WingetUtility {
+    $winget = Get-Command 'winget.exe' -CommandType Application -ErrorAction Stop | Select-Object -First 1
+    $PSNativeCommandUseErrorActionPreference = $false
+    $failed = @()
+    foreach ($id in 'jqlang.jq', 'BurntSushi.ripgrep.MSVC', 'Microsoft.Coreutils') {
+        Write-Info "WinGet: installing or updating $id"
+        & $winget.Source install --id $id --exact --source winget --silent --disable-interactivity --accept-package-agreements --accept-source-agreements | Out-Host
+        # WinGet install upgrades existing packages. An up-to-date package
+        # returns APPINSTALLER_CLI_ERROR_UPDATE_NOT_APPLICABLE.
+        if ($LASTEXITCODE -notin 0, -1978335189) { $failed += "$id ($LASTEXITCODE)" }
+    }
+    if ($failed) { throw "WinGet utility updates failed: $($failed -join ', ')" }
+}
+
 <#
 .SYNOPSIS
-    Uninstalls selected user-scope WinGet copies of OpenCode, Codex and Crush.
+    Uninstalls selected user-scope WinGet packages by exact ID.
 #>
 function Remove-WingetPackage {
     [CmdletBinding(SupportsShouldProcess)]
@@ -2002,7 +2016,11 @@ function Invoke-CliUpdate {
         $row.Before = Get-ReportedVersion $initial
         $row.After = $row.Before
         $row.Latest = Get-SelectedRelease $Name
-        if ($initial.Unsafe) { throw "Refusing to execute a CLI from a shared location: $($initial.ActivePath)" }
+        $wingetRoot = Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet'
+        $wingetPath = $initial.ActivePath -and ($initial.ActivePath -like "$wingetRoot\Links\*" -or
+            $initial.ActivePath -like "$wingetRoot\Packages\*")
+        $migrateWinget = $RemoveWinget -and -not $Check -and $wingetPath -and ($Cli.WingetId -or $Name -eq 'bun')
+        if ($initial.Unsafe -and -not $migrateWinget) { throw "Refusing to execute a CLI from a shared location: $($initial.ActivePath)" }
         $preferManaged = $false
         if ($initial.Conflict -and $managed -and (Test-Path -LiteralPath $managed -PathType Leaf) -and
             (Test-PrivateCliPath $managed)) {
@@ -2033,7 +2051,7 @@ function Invoke-CliUpdate {
         $swivalUv = $null
         $swivalExistingUv = $null
         $installed = -not $current -or $Force
-        $migrateWinget = $RemoveWinget -and ($Cli.WingetId -or $Name -eq 'bun')
+        if ($migrateWinget -and $initial.Path -ine $managed) { $installed = $true }
         if ($initial.Conflict -and -not $preferManaged -and -not $migrateWinget) {
             throw 'Resolve the multiple installation paths before updating this agent.'
         }
@@ -2050,11 +2068,17 @@ function Invoke-CliUpdate {
         }
         elseif ($refreshSwival) { $swivalUv = Initialize-SwivalPython }
 
+        $expected = if ($installed) { $wanted } else { $initial.Version }
+
         if ($managed -and (($current -and $initial.Path -eq $managed) -or $installed -or $checkCodexLayout)) {
             $wrapper = if ($Wrappers) { $Cli.DefaultArgument } else { '' }
-            Repair-CliEnvironment -Name $command -ExePath $managed -DefaultArgument $wrapper -Prepend:$preferManaged
-            if ($RemoveWinget -and $Cli.WingetId -and (Get-ExeVersion $managed)) {
+            Repair-CliEnvironment -Name $command -ExePath $managed -DefaultArgument $wrapper -Prepend
+            if ($RemoveWinget -and $Cli.WingetId) {
+                if (-not (Test-VersionEqual (Get-ExeVersion $managed) $expected)) {
+                    throw "Managed $Name failed version verification before WinGet cleanup."
+                }
                 Remove-WingetPackage -Ids @($Cli.WingetId)
+                if ($Name -eq 'opencode') { Remove-WingetPackage -Ids @('SST.opencode') }
             }
             if ($RemoveWinget -and $Name -eq 'bun' -and -not $installed) { Uninstall-BunWinget }
         }
@@ -2067,7 +2091,6 @@ function Invoke-CliUpdate {
 
         $after = Get-CliSnapshot -Name $command -ManagedPath $managed
         $row.After = Get-ReportedVersion $after
-        $expected = if ($installed) { $wanted } else { $initial.Version }
         if (-not (Test-VersionEqual $after.ActiveVersion $expected) -or
             ($managed -and ($installed -or $checkCodexLayout -or $preferManaged) -and $after.ActivePath -ine $managed)) {
             throw "Current PATH resolves to '$($after.ActivePath)' with version '$($after.ActiveVersion)'; expected $expected."
@@ -2165,11 +2188,11 @@ if ('bun' -in $selected) {
     $bunExe = Join-Path $bunRoot 'bin/bun.exe'
 }
 $commands = @{
-    'opencode'    = @{ Command = 'opencode'; Executable = $script:OpenCodeExe; WingetId = 'SST.opencode'; DefaultArgument = '--auto' }
+    'opencode'    = @{ Command = 'opencode'; Executable = $script:OpenCodeExe; WingetId = 'Anomaly.OpenCode'; DefaultArgument = '--auto' }
     'codex'       = @{ Command = 'codex'; Executable = $script:CodexExe; WingetId = 'OpenAI.Codex'; DefaultArgument = '--yolo' }
     'crush'       = @{ Command = 'crush'; Executable = $script:CrushExe; WingetId = 'charmbracelet.crush'; DefaultArgument = '' }
-    'copilot-cli' = @{ Command = 'copilot'; Executable = $script:CopilotExe; WingetId = ''; DefaultArgument = '' }
-    'claude'      = @{ Command = 'claude'; Executable = $script:ClaudeExe; WingetId = ''; DefaultArgument = '' }
+    'copilot-cli' = @{ Command = 'copilot'; Executable = $script:CopilotExe; WingetId = 'GitHub.Copilot'; DefaultArgument = '' }
+    'claude'      = @{ Command = 'claude'; Executable = $script:ClaudeExe; WingetId = 'Anthropic.ClaudeCode'; DefaultArgument = '' }
     'swival'      = @{ Command = 'swival'; Executable = $script:SwivalExe; WingetId = ''; DefaultArgument = '' }
     'bun'         = @{ Command = 'bun'; Executable = $bunExe; WingetId = ''; DefaultArgument = '' }
 }
@@ -2187,6 +2210,11 @@ try {
         if (-not $ownsLock) { throw 'Another update-ai-clis process is running for this user.' }
     }
 
+    $utilityFailure = $false
+    if (-not $Check) {
+        try { Update-WingetUtility }
+        catch { Write-Fail $_.Exception.Message; $utilityFailure = $true }
+    }
     $requested = if ($Target) { $Target } else { $Agent }
     $explicit = [bool]$requested -and $requested -notcontains 'all'
     $rows = foreach ($name in $selected) {
@@ -2197,7 +2225,7 @@ try {
         Write-Info "$($row.Agent) | $($row.Before) | $($row.Latest) | $($row.After) | $($row.Result)"
     }
     if ($script:PathChanged) { Write-Info 'User PATH changes will be available in new sessions.' }
-    if (@($rows | Where-Object Result -EQ 'failed').Count) { exit 1 }
+    if ($utilityFailure -or @($rows | Where-Object Result -EQ 'failed').Count) { exit 1 }
 }
 catch {
     Write-Fail $_.Exception.Message

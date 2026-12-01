@@ -52,7 +52,8 @@ SecureBlue prefers official Homebrew formulae/casks and publisher taps for
 agents and dependencies; tools without an official Homebrew package, such as
 Swival, stay in the invoking user's `~/.local` tree. Windows installs agents
 and their managed runtimes only in the invoking user's profile; WinGet is not
-used to install agents, and optional WinGet cleanup is user-scope only.
+used to install agents. WinGet maintains jq, ripgrep and Microsoft Coreutils
+and removes selected user-scope agent packages by default after migration.
 Windows discovers the self-contained `update-ai-clis.ps1` and generates the
 `update-ai-clis.cmd` launcher.
 Keep the shared selectors, exit codes and summary fields aligned across these

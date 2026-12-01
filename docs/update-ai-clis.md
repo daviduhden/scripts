@@ -38,9 +38,8 @@ The updater reports the agent, previous version, latest stable version in the
 selected distribution channel, final version and result. Version checks run the
 actual command, including after a package manager reports success. If more
 than one installation is visible, a verified managed Windows executable is
-preferred for updates while the shadowed external installation is left
-untouched. Review the reported paths and use the original package manager, or
-the updater's optional cleanup, if the external installation should be removed.
+preferred for updates. Selected user-scope WinGet copies are removed after
+verification unless `-RemoveWinget:$false` is supplied.
 Exit status 0 means the requested work succeeded, 1 indicates an operational
 failure and 2 indicates invalid arguments.
 
@@ -74,8 +73,8 @@ needed, appends an idempotent PATH entry to its user startup file. Supported
 shells include Bash, Zsh, Fish, sh/dash and ksh. On Windows, managed binaries
 use `%LOCALAPPDATA%\Programs` and the user PATH, and are checked from a new
 PowerShell process with the persistent machine and user PATH combined. WinGet
-does not install the agents or their dependencies; its optional cleanup is
-limited to user-scope packages. The scripts preserve existing shell
+installs or updates jq, ripgrep (MSVC), and Microsoft Coreutils during update
+runs. Managed agent directories take priority on the user and process PATH. The scripts preserve existing shell
 configuration. Profiles or terminal applications that change PATH can affect
 which executable is launched.
 

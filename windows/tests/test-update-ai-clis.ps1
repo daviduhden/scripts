@@ -603,7 +603,8 @@ try {
     $script:WingetListExit = 0
     $script:WingetUninstallExit = 0
     function Invoke-FakeWinget {
-        $script:WingetCalls += $args[0]
+        if ($args[0] -eq 'install') { $script:WingetCalls += $args[2] }
+        else { $script:WingetCalls += $args[0] }
         $global:LASTEXITCODE = if ($args[0] -eq 'list') { $script:WingetListExit } else { $script:WingetUninstallExit }
     }
     function Get-Command { return [pscustomobject]@{ Source = 'Invoke-FakeWinget' } }
@@ -623,6 +624,14 @@ try {
     $failed = $false
     try { Uninstall-BunWinget } catch { $failed = $true }
     Assert-True $failed 'Winget uninstall failure was hidden'
+    $script:WingetCalls = @()
+    $script:WingetUninstallExit = -1978335189
+    Update-WingetUtility
+    Assert-True (($script:WingetCalls -join ',') -eq 'jqlang.jq,BurntSushi.ripgrep.MSVC,Microsoft.Coreutils') 'WinGet utility selection changed'
+    $script:WingetUninstallExit = 9
+    $failed = $false
+    try { Update-WingetUtility } catch { $failed = $true }
+    Assert-True $failed 'WinGet utility failure was hidden'
     Write-Output 'PASS: offline AI CLI package, activation, daemon, version and dispatch regressions'
 }
 finally {

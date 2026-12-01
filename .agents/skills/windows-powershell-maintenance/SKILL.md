@@ -130,8 +130,8 @@ already-installed PSScriptAnalyzer; it does not install it.
 - Bun uses official oven-sh/bun release ZIPs with published SHA-256 digests,
   exact bun-windows-<arch>/bun.exe extraction, and atomic activation under
   BUN_INSTALL or %USERPROFILE%\.bun. Bun is an explicit compatibility target.
-  Its WinGet cleanup requires `-RemoveWinget`, as does cleanup for selected
-  OpenCode, Codex and Crush targets. Verify the managed executable first.
+  User-scope WinGet cleanup defaults on for Bun and selected agents with a
+  known package ID. Honor `-RemoveWinget:$false`. Verify the managed executable first.
   The dispatch fixture defines its own version probe. Keep progress on the
   information stream so it cannot become part of a function's result.
   Capture the previous Codex directory type before swapping paths, because
@@ -191,7 +191,9 @@ already-installed PSScriptAnalyzer; it does not install it.
   under the invoking user's `%LOCALAPPDATA%\Programs` tree; do not install
   agents machine-wide or elevate. Current distributions bundle or privately
   manage their required runtimes, so WinGet is not used to install them.
-  Optional cleanup with `-RemoveWinget` must remain scoped to user installs.
+  Maintain jq, ripgrep MSVC, and Microsoft Coreutils through exact WinGet
+  IDs on update runs. Keep check mode read-only and preserve WinGet Links
+  on PATH for tools that still use it.
 - Use the canonical Codex package archive with bundled launchers, ripgrep
   and sandbox resources. Validate tar member types and paths, check the
   manifest and required binaries, and verify the staged CLI before switching
