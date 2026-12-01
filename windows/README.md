@@ -141,6 +141,12 @@ retain WinGet copies. Bun uses
 [official direct downloads](https://bun.com/docs/installation) under
 `BUN_INSTALL` or `%USERPROFILE%\.bun`.
 
+After verifying a managed command, the updater adds a standard WinGet pin by
+catalog ID so `winget upgrade --all` skips it. This also applies to uv when
+the updater owns the visible uv launcher. Swival has no WinGet catalog ID.
+jq, ripgrep and Microsoft Coreutils remain eligible for bulk upgrades.
+Check mode does not change pins.
+
 `-UpdateCodexDaemon` opts in to the
 [Codex daemon lifecycle command](https://github.com/openai/codex/blob/main/codex-rs/app-server-daemon/README.md)
 when selecting managed Codex. The daemon package updates separately and

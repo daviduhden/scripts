@@ -1887,6 +1887,17 @@ function Get-BunLatestVersion {
 # ---------------------------------------------------------------------------
 # WinGet utilities and user-scope migration
 # ---------------------------------------------------------------------------
+function Add-WingetPin {
+    [CmdletBinding(SupportsShouldProcess)]
+    param([string]$Id)
+
+    if (-not $PSCmdlet.ShouldProcess($Id, 'Exclude from WinGet bulk upgrades')) { return }
+    $winget = Get-Command 'winget.exe' -CommandType Application -ErrorAction Stop | Select-Object -First 1
+    $PSNativeCommandUseErrorActionPreference = $false
+    & $winget.Source pin add --id $Id --exact --source winget --accept-source-agreements --disable-interactivity | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "WinGet could not set the upgrade pin for $Id (exit code $LASTEXITCODE)." }
+}
+
 function Update-WingetUtility {
     $winget = Get-Command 'winget.exe' -CommandType Application -ErrorAction Stop | Select-Object -First 1
     $PSNativeCommandUseErrorActionPreference = $false
@@ -2120,6 +2131,13 @@ function Invoke-CliUpdate {
             throw "A fresh shell with persistent PATH resolves '$command' to '$freshVersion'; expected $expected."
         }
 
+        if ($after.ActivePath -ieq $managed) {
+            if ($Cli.WingetId) { Add-WingetPin $Cli.WingetId }
+            elseif ($Name -eq 'bun') { Add-WingetPin 'Oven-sh.Bun' }
+        }
+        if ($swivalUv -and (-not $swivalExistingUv -or $swivalExistingUv -ieq (Join-Path $script:SwivalBin 'uv.exe'))) {
+            Add-WingetPin 'astral-sh.uv'
+        }
         if ($Name -eq 'codex' -and $UpdateCodexDaemon) {
             if ($after.ActivePath -ne $script:CodexExe) { throw 'Daemon updates require the managed Codex installation.' }
             Invoke-CodexDaemonUpdate

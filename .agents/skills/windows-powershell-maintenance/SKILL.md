@@ -194,6 +194,10 @@ already-installed PSScriptAnalyzer; it does not install it.
   Maintain jq, ripgrep MSVC, and Microsoft Coreutils through exact WinGet
   IDs on update runs. Keep check mode read-only and preserve WinGet Links
   on PATH for tools that still use it.
+  Add standard WinGet pins by exact catalog ID after verifying managed
+  executables on PATH. This works after uninstalling a WinGet copy. Preserve
+  existing conflicting pins and report the failure. Pin uv only when the
+  updater owns the visible launcher, and keep WinGet-managed utilities unpinned.
   Prefer jq for selecting release assets and projecting OpenCode session lists.
   Pass external values with `--arg`, send UTF-8 input, and request ASCII-escaped
   JSON output for Windows PowerShell. Keep a PowerShell fallback when jq is

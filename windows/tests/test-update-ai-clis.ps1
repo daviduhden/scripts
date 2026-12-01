@@ -604,6 +604,7 @@ try {
     $script:WingetUninstallExit = 0
     function Invoke-FakeWinget {
         if ($args[0] -eq 'install') { $script:WingetCalls += $args[2] }
+        elseif ($args[0] -eq 'pin') { $script:WingetCalls += ($args -join ' ') }
         else { $script:WingetCalls += $args[0] }
         $global:LASTEXITCODE = if ($args[0] -eq 'list') { $script:WingetListExit } else { $script:WingetUninstallExit }
     }
@@ -632,6 +633,13 @@ try {
     $failed = $false
     try { Update-WingetUtility } catch { $failed = $true }
     Assert-True $failed 'WinGet utility failure was hidden'
+    $script:WingetUninstallExit = 0
+    Add-WingetPin 'Anomaly.OpenCode'
+    Assert-True ($script:WingetCalls[-1] -eq 'pin add --id Anomaly.OpenCode --exact --source winget --accept-source-agreements --disable-interactivity') 'Unexpected WinGet pin options'
+    $script:WingetUninstallExit = -1978335134
+    $failed = $false
+    try { Add-WingetPin 'OpenAI.Codex' } catch { $failed = $true }
+    Assert-True $failed 'Conflicting WinGet pin was silently overwritten or ignored'
     Write-Output 'PASS: offline AI CLI package, activation, daemon, version and dispatch regressions'
 }
 finally {
