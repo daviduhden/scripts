@@ -77,11 +77,14 @@ run_root() {
 	fi
 }
 
+runtime_script=$(readlink -f -- "${BASH_SOURCE[0]:-$0}")
 require_cmd() {
-	command -v "$1" >/dev/null 2>&1 || {
-		error "Required command '$1' not found."
-		exit 1
-	}
+	command -v "$1" >/dev/null 2>&1 && return 0
+	local helper="${runtime_script%/*}/ensure-runtime-command" dir
+	if [[ ! -f $helper ]]; then helper="${runtime_script%/*}/../scripts/ensure-runtime-command.bash"; fi
+	dir=$(/bin/bash "$helper" debian "$1") || return 1
+	if ! command -v "$1" >/dev/null 2>&1; then export PATH="$dir:$PATH"; fi
+	command -v "$1" >/dev/null
 }
 
 ensure_cmd() {

@@ -197,14 +197,25 @@ purge_claude_history() {
 # OpenCode can store credentials alongside sessions. Delete sessions through
 # the CLI and validate each complete page of IDs before issuing deletions.
 # Sort the IDs so a repeated page signals lack of progress regardless of order.
+runtime_script=$(readlink -f -- "${BASH_SOURCE[0]:-$0}")
+require_cmd() {
+	command -v "$1" >/dev/null 2>&1 && return 0
+	local helper="${runtime_script%/*}/ensure-runtime-command" dir
+	if [[ ! -f $helper ]]; then helper="${runtime_script%/*}/../scripts/ensure-runtime-command.bash"; fi
+	dir=$(/bin/bash "$helper" debian "$1") || return 1
+	if ! command -v "$1" >/dev/null 2>&1; then export PATH="$dir:$PATH"; fi
+	command -v "$1" >/dev/null
+}
+
 purge_opencode_history() {
 	typeset batch ids previous='' session_id
 	if [ "$DRY_RUN" -eq 1 ]; then
 		printf '%s\n' '[DRY-RUN] would delete OpenCode sessions through the CLI if available.'
-	elif ! command -v opencode >/dev/null 2>&1 || ! command -v jq >/dev/null 2>&1; then
-		printf '%s\n' '[WARN] OpenCode session cleanup requires opencode and jq.' >&2
+	elif ! command -v opencode >/dev/null 2>&1; then
+		printf '%s\n' '[WARN] OpenCode session cleanup requires opencode.' >&2
 		[ "$EXPLICIT_SELECTION" -eq 0 ] || return 1
 	else
+		require_cmd jq || return 1
 		while :; do
 			if ! batch=$(command opencode session list --max-count 100 --format json 2>/dev/null); then
 				printf '%s\n' '[ERROR] OpenCode could not list sessions.' >&2

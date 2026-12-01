@@ -50,6 +50,7 @@ DEBIAN_SCRIPTS = \
 	debian/rpi-update-safe.bash \
 	debian/bootargs.pl \
 	secureblue/xerj-config.pl \
+	scripts/ensure-runtime-command.bash \
 	scripts/xerj-clients.bash \
 	scripts/update-ai-clis-linux.bash \
 	scripts/release-verify.pl
@@ -84,6 +85,7 @@ SECUREBLUE_SCRIPTS = \
 	secureblue/update-xerj.bash \
 	secureblue/ai-purge-history.bash \
 	secureblue/xerj-config.pl \
+	scripts/ensure-runtime-command.bash \
 	scripts/xerj-clients.bash \
 	scripts/update-ai-clis-linux.bash \
 	scripts/release-verify.pl

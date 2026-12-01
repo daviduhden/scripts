@@ -88,6 +88,12 @@ Run history cleanup as the user whose data should be removed; set
 
 ## System maintenance
 
+When a required command is absent, the Linux runtime helper installs its
+mapped Debian package with APT and checks that the executable is available.
+For example, the ZIP fallback in website synchronization needs `unzip`,
+and xerj release attestation needs `gh`. These dependencies are requested
+only when the corresponding operation runs.
+
 System maintenance stores its reports in the private root-owned directory
 `/var/log/scripts-sysupgrade`. Process summaries use executable names.
 

@@ -602,8 +602,20 @@ validate_zip_metadata() {
 		END { exit (bad || count != entries || total > 2147483648) }' "$2"
 }
 
+runtime_script=$(readlink -f -- "${BASH_SOURCE[0]:-$0}")
+require_cmd() {
+	command -v "$1" >/dev/null 2>&1 && return 0
+	local helper="${runtime_script%/*}/ensure-runtime-command" dir
+	if [[ ! -f $helper ]]; then helper="${runtime_script%/*}/../scripts/ensure-runtime-command.bash"; fi
+	dir=$(/bin/bash "$helper" debian "$1") || return 1
+	if ! command -v "$1" >/dev/null 2>&1; then export PATH="$dir:$PATH"; fi
+	command -v "$1" >/dev/null
+}
+
 sync_with_github_zip() {
 	local tmpdir zipfile unpack_dir srcdir listfile
+	require_cmd unzip || return 1
+	if ! command -v wget >/dev/null; then require_cmd curl || return 1; fi
 	tmpdir=$(mktemp -d "/tmp/site-sync.XXXXXX") || return 1
 	zipfile="$tmpdir/source.zip"
 

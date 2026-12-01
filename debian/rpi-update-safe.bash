@@ -60,8 +60,14 @@ die() {
 	exit 1
 }
 
+runtime_script=$(readlink -f -- "${BASH_SOURCE[0]:-$0}")
 require_cmd() {
-	command -v "$1" >/dev/null 2>&1 || die "required command not found: $1"
+	command -v "$1" >/dev/null 2>&1 && return 0
+	local helper="${runtime_script%/*}/ensure-runtime-command" dir
+	if [[ ! -f $helper ]]; then helper="${runtime_script%/*}/../scripts/ensure-runtime-command.bash"; fi
+	dir=$(/bin/bash "$helper" debian "$1") || return 1
+	if ! command -v "$1" >/dev/null 2>&1; then export PATH="$dir:$PATH"; fi
+	command -v "$1" >/dev/null
 }
 
 # Re-exec through sudo when the script was not started as root. SCRIPT_ARGS
@@ -141,10 +147,11 @@ check_platform() {
 	local model
 	# Refuse to update a stale /boot directory or a non-Pi-5 installation.
 	[[ -d $BOOT_DIR && ! -L $BOOT_DIR ]] || die "invalid boot directory: ${BOOT_DIR}"
-	mountpoint -q -- "$BOOT_DIR" || die "${BOOT_DIR} is not a mounted boot filesystem"
 	[[ -r /proc/device-tree/model ]] || die 'cannot identify the Raspberry Pi model'
-	model=$(tr -d '\000' </proc/device-tree/model)
+	IFS= read -r -d '' model </proc/device-tree/model || [[ -n $model ]] || die 'empty Raspberry Pi model'
 	[[ $model == *'Raspberry Pi 5'* ]] || die "unsupported device model: ${model:-unknown}"
+	require_cmd mountpoint
+	mountpoint -q -- "$BOOT_DIR" || die "${BOOT_DIR} is not a mounted boot filesystem"
 	[[ -f $DTB && ! -L $DTB && -s $DTB ]] || die "missing or invalid selected DTB: ${DTB}"
 }
 
@@ -316,6 +323,7 @@ main() {
 	fi
 
 	require_root
+	check_platform
 	for command_name in date mountpoint tr dtc perl sed cp cmp mktemp rm mv sync \
 		flock; do
 		require_cmd "$command_name"
@@ -324,11 +332,10 @@ main() {
 		for command_name in awk cat od gzip strings dracut lsinitrd depmod; do
 			require_cmd "$command_name"
 		done
-		[[ -x $RPI_UPDATE ]] || die "missing official updater: ${RPI_UPDATE}"
+		require_cmd "$RPI_UPDATE"
 	fi
 	[[ -f $BOOTARGS_HELPER ]] ||
 		die "missing bootargs helper: ${BOOTARGS_HELPER}"
-	check_platform
 	[[ ! -L $LOCK_FILE ]] || die "lock path must not be a symlink: ${LOCK_FILE}"
 
 	# Serialize updates so concurrent runs cannot replace the same boot files.

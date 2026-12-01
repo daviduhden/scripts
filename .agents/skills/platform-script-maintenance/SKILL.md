@@ -196,6 +196,11 @@ tool is missing, report the check as skipped rather than passed.
 - Maintain jq and ripgrep once under the updater lock on Debian (APT) and
   SecureBlue (Homebrew core), including when agents are current. Verify the
   ripgrep executable as `rg` and keep check-only runs read-only.
+- For missing runtime commands, use the installed sibling
+  `ensure-runtime-command` or its checkout source in `scripts/`. Map
+  command names explicitly to APT packages or Homebrew formulae. Check
+  the resulting executable and keep the formula bin directory available
+  to the caller. Request conditional dependencies only on their active path.
 - The Debian and SecureBlue `update-ai-clis` wrappers use the same private
   Linux helper. Debian installs globally: its wrapper re-execs the whole
   helper through `sudo`, the helper requires root there, publishes launchers in

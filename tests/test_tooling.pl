@@ -435,7 +435,7 @@ subtest 'AI CLI and xerj platform commands install and uninstall' => sub {
           map { "$stage/usr/local/bin/$_" } qw(update-ai-clis update-xerj);
         my @helpers =
           map { "$stage/usr/local/bin/$_" }
-          qw(update-ai-clis-linux release-verify xerj-clients xerj-config);
+          qw(ensure-runtime-command update-ai-clis-linux release-verify xerj-clients xerj-config);
         ok( -x $_, "$_ is staged beside its caller" ) for @helpers;
 
         for my $command (@commands) {
