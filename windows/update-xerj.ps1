@@ -41,6 +41,18 @@ function Write-Fail {
     Write-Information "[ERROR] $Message" -InformationAction Continue
 }
 
+function Write-Warn {
+    param([string]$Message)
+    Write-Information "[WARN] $Message" -InformationAction Continue
+}
+
+function Get-XerjManualRegistrationException {
+    param([string]$Message)
+    $exception = [InvalidOperationException]::new($Message)
+    $exception.Data['XerjManualRegistration'] = $true
+    return $exception
+}
+
 # Both paths must be in the destination directory. File.Replace preserves the
 # old destination if a locked executable or another failure prevents activation.
 function Complete-FileReplacement {
@@ -403,12 +415,12 @@ function Register-CodexMcp {
         try { $entry = ConvertFrom-StrictConfig $payload }
         catch { throw 'Codex returned an invalid MCP description.' }
         if ($entry.transport.type -cne 'stdio' -or -not (Test-ManagedCommand $entry.transport.command $entry.transport.args $Binary)) {
-            throw 'An unrelated Codex MCP server named xerj already exists.'
+            throw (Get-XerjManualRegistrationException 'An unrelated Codex MCP server named xerj already exists.')
         }
         if ($entry.transport.args[2] -ceq $Endpoint) { return }
         # Codex get omits fields such as "required". Adding a server again
         # replaces its complete table and could discard those settings.
-        throw 'Update the existing Codex xerj endpoint manually in config.toml.'
+        throw (Get-XerjManualRegistrationException 'Update the existing Codex xerj endpoint manually in config.toml.')
     }
     else {
         $payload = ($output | ForEach-Object { [string]$_ }) -join "`n"
@@ -774,7 +786,7 @@ try {
                     }
                     $config = Join-Path $configRoot 'opencode/opencode.json'
                     if (Test-Path -LiteralPath ([IO.Path]::ChangeExtension($config, '.jsonc'))) {
-                        throw 'Merge xerj into the existing opencode.jsonc manually.'
+                        throw (Get-XerjManualRegistrationException 'Merge xerj into the existing opencode.jsonc manually.')
                     }
                     $PSNativeCommandUseErrorActionPreference = $false
                     $output = & $commands[$client] --version 2>$null
@@ -798,7 +810,13 @@ try {
             Write-Info "$client MCP configured."
         }
         catch {
-            Write-Fail "${client}: $($_.Exception.Message)"
+            $message = $_.Exception.Message
+            if ($_.Exception.Data['XerjManualRegistration']) {
+                Write-Warn "${client}: $message"
+            }
+            else {
+                Write-Fail "${client}: $message"
+            }
             $registrationFailed = $true
         }
     }

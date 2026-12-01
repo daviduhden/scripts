@@ -196,8 +196,9 @@ try {
     Assert-True ($LASTEXITCODE -eq 0) 'Repeated update failed'
     & $updater -Version 'v1.2.3' -Codex
     Assert-True ($LASTEXITCODE -eq 0 -and $global:xerjTestCodexCalls -eq 1) 'Unchanged Codex registration was replaced'
-    & $updater -Version 'v1.2.3' -Codex -Url 'http://127.0.0.1:9300'
+    $diagnostic = & $updater -Version 'v1.2.3' -Codex -Url 'http://127.0.0.1:9300' 6>&1
     Assert-True ($LASTEXITCODE -eq 1 -and $global:xerjTestCodexCalls -eq 1) 'Existing Codex configuration was replaced on an endpoint change'
+    Assert-True (($diagnostic -join "`n") -match '(?m)^\[WARN\] codex:') 'Manual Codex registration did not report a warning'
     $config = Get-Content -Raw $openConfig | ConvertFrom-Json
     Assert-True ($config.theme -eq 'test' -and $config.mcp.existing.command[0] -eq 'example') 'Other OpenCode settings lost'
     Assert-True ($config.mcp.xerj.command[3] -eq 'http://127.0.0.1:9300') 'Endpoint was not updated'

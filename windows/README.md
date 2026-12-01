@@ -166,6 +166,9 @@ update-xerj --binary-only
 Use `./windows/update-xerj.ps1` from a checkout. With no selectors, the
 updater configures the supported installed agents. See the [xerj configuration
 guide](../docs/update-xerj.md) for authentication and config paths.
+Existing user-managed Codex conflicts and OpenCode JSONC files are reported as
+warnings and require manual registration; the updater retains a nonzero status
+when any selected client remains unconfigured.
 
 Run the offline regression with `pwsh -NoProfile -File windows/tests/test-update-xerj.ps1`.
 If the system temporary directory has shared write permissions, the updater

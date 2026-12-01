@@ -254,6 +254,8 @@ already-installed PSScriptAnalyzer; it does not install it.
   before reading the banner.
   Resolve each selected client command to one command record before invocation;
   multiple PATH matches must not be passed as a single executable name.
+  Manual Codex conflicts and OpenCode JSONC merges are reported with `[WARN]`
+  while retaining the nonzero status that signals incomplete registration.
 - The validator now checks that `psfmt.ps1` exists and declares PowerShell 7,
   and that the launcher mentions `pwsh.exe` and `powershell.exe`. It still does
   not execute any of them.
