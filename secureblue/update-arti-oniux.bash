@@ -401,6 +401,20 @@ latest_git_tag() {
 		tail -n1
 }
 
+build_arti() (
+	local stage
+	local -a branch=()
+	if [[ -n ${1:-} ]]; then
+		branch=(--branch "$1")
+	fi
+	stage=$(mktemp -d) || return 1
+	trap 'rm -rf -- "$stage"' EXIT
+	# Cargo's Git installer fetches the test corpora submodule unnecessarily.
+	git clone --depth=1 --no-recurse-submodules "${branch[@]}" -- \
+		"$REPO_ARTI" "$stage/source" || return 1
+	cargo_np install --force --locked --features=full --path "$stage/source/crates/arti"
+)
+
 # Skip the rebuild only when both the installed cargo version matches the
 # newest tag and the system binary is present. If tag discovery fails, build
 # from the repository default branch instead of aborting.
@@ -417,7 +431,7 @@ install_or_update_arti() {
 		error "Could not determine latest arti tag;" \
 			"installing from repo without explicit" \
 			"tag."
-		cargo_np install --locked --features=full --git "$REPO_ARTI" "$crate"
+		build_arti || return 1
 		updated=1
 	else
 		latest_ver="${latest_tag#arti-v}"
@@ -433,9 +447,7 @@ install_or_update_arti() {
 				"version $latest_ver" \
 				"(tag $latest_tag)" \
 				"with --features=full..."
-			cargo_np install --locked --features=full \
-				--git "$REPO_ARTI" --tag "$latest_tag" \
-				"$crate"
+			build_arti "$latest_tag" || return 1
 			updated=1
 		fi
 	fi

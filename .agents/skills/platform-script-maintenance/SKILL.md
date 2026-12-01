@@ -127,6 +127,9 @@ tool is missing, report the check as skipped rather than passed.
   `--trust-upstream`; reviewed local scripts can avoid downloads. Never
   validate by executing their administrative entry points.
 
+- Build the SecureBlue Arti binary from `crates/arti` in a non-recursive
+  checkout. Cargo's Git installer also fetches the test corpus, whose pinned
+  revision can be unavailable even for a release tag.
 - Arti installation preserves existing TOML unless `--replace-config` is
   selected. TOML validation and unit rendering are delegated to the standalone
   `secureblue/arti-config.pl` helper (installed with the SecureBlue target),
