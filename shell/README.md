@@ -23,6 +23,9 @@ uses `chattr` to manage immutable attributes. Override `SECUREBLUE_USER` or
 `BASH_CONF_DST_DIR` to select another destination; your Bash configuration must
 source that directory's files.
 
+Both `opencode` and `opencode-auto` set `JavaScriptCoreUseJIT=1` for the
+OpenCode process on SecureBlue. Only `opencode-auto` adds `--auto`.
+
 Use `codex-yolo`, `copilot-yolo`, `opencode-auto`, `crush-yolo`,
 `claude-yolo`, or `swival-yolo` to opt in to the corresponding CLI mode.
 `crush-yolo` skips approval prompts and retains Crush's dangerous-command

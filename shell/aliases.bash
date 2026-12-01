@@ -41,12 +41,13 @@ alias chmod='chmod --preserve-root'
 # AI assistant approval modes
 # --------------------------------------------------
 # These opt-in aliases request each agent's approval mode. Crush's --yolo
-# still blocks dangerous commands. The OpenCode alias also sets
-# JavaScriptCoreUseJIT=1 for that invocation. Each alias uses `command`
+# still blocks dangerous commands. Both OpenCode aliases enable the JIT
+# for the invoked process. Each agent uses `command`
 # to bypass any shell function of the same name as the executable.
 alias codex-yolo='command codex --yolo'
 alias copilot-yolo='command copilot --yolo'
-alias opencode-auto='JavaScriptCoreUseJIT=1 command opencode --auto'
+alias opencode='JavaScriptCoreUseJIT=1 command opencode'
+alias opencode-auto='opencode --auto'
 alias crush-yolo='command crush --yolo'
 alias claude-yolo='command claude --dangerously-skip-permissions'
 alias swival-yolo='command swival --yolo'

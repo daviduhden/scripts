@@ -69,7 +69,9 @@ GNU options, paths, privilege tools, and service commands. Do not add `sudo`,
    Keep shell aliases that request unrestricted assistant modes under distinct
    opt-in names so sourcing the aliases preserves ordinary CLI invocations.
    Define Bash agent aliases once in `shell/aliases.bash` and use `command`
-   to bypass shell functions. Check the vendor's current flag semantics
+   to bypass shell functions. Keep `JavaScriptCoreUseJIT=1` scoped to the
+   base OpenCode alias on SecureBlue and reuse it in `opencode-auto`.
+   Check the vendor's current flag semantics
    before documenting approval behavior. Crush's `--yolo` retains its
    dangerous-command blocks. Swival's `--yolo` abbreviates
    `--files all --commands all`. Describe the vendor's specific controls.
