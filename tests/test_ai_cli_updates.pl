@@ -260,6 +260,30 @@ SH
     my $run = run_updater( $root, {}, '--test-session', 'secureblue' );
     is( $run->{returncode}, 1, 'a different same-version executable fails' );
     is( slurp($profile),    $conflict, 'preserves conflicting profile entry' );
+
+    my $opencode = write_file( "$root/bin/opencode", <<'SH' );
+#!/bin/sh
+[ "$JavaScriptCoreUseJIT" = 1 ] || exit 1
+echo 'opencode 2.0.0'
+SH
+    chmod 0755, $opencode or die "cannot chmod $opencode: $!";
+    my $alias = "shopt -s expand_aliases\n"
+      . "alias opencode='JavaScriptCoreUseJIT=1 command opencode'\n";
+    for my $case (
+        [ $contents . $alias, 0, 'OpenCode JIT alias resolves and runs' ],
+        [ $conflict . $alias, 1, 'JIT alias cannot hide a PATH conflict' ],
+        [
+            $contents . $alias . "alias opencode=false\n",
+            1, 'unrelated alias is rejected'
+        ],
+      )
+    {
+        executable( "$root/other", 'opencode', 'opencode 2.0.0' );
+        write_file( $profile, $case->[0] );
+        $run =
+          run_updater( $root, {}, '--test-session', 'secureblue', 'opencode' );
+        is( $run->{returncode}, $case->[1], $case->[2] );
+    }
 };
 
 subtest 'SecureBlue sees the interactive PATH without writing the profile' =>

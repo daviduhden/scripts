@@ -71,6 +71,8 @@ GNU options, paths, privilege tools, and service commands. Do not add `sudo`,
    Define Bash agent aliases once in `shell/aliases.bash` and use `command`
    to bypass shell functions. Keep `JavaScriptCoreUseJIT=1` scoped to the
    base OpenCode alias on SecureBlue and reuse it in `opencode-auto`.
+   The interactive Bash version probe recognizes this exact alias, resolves
+   the executable on PATH and applies its JIT setting before checking the version.
    Check the vendor's current flag semantics
    before documenting approval behavior. Crush's `--yolo` retains its
    dangerous-command blocks. Swival's `--yolo` abbreviates

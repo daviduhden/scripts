@@ -986,6 +986,11 @@ session_command() {
 		# shellcheck disable=SC2016 # Expanded by the login shell.
 		"${session[@]}" timeout --kill-after=2s 20s env PATH="$SYSTEM_PATH" BASH_ENV= ENV= "$SHELL_BIN" "$login_flags" '
 			resolved=$(command -v -- "$1") || resolved=
+			if [ "$3" = -lic ] && [ "$1" = opencode ] &&
+				[ "${BASH_ALIASES[opencode]-}" = "JavaScriptCoreUseJIT=1 command opencode" ]; then
+				resolved=$(type -P -- "$1") || resolved=
+				export JavaScriptCoreUseJIT=1
+			fi
 			printf "__scripts_ai_cli_path__%s\n" "$resolved"
 			case "$resolved" in
 				/*) if [ "$resolved" -ef "$2" ]; then
@@ -993,7 +998,7 @@ session_command() {
 					"$2" --version
 				fi ;;
 			esac
-		' update-ai-clis "$binary" "$expected" </dev/null 2>&1
+		' update-ai-clis "$binary" "$expected" "$login_flags" </dev/null 2>&1
 	fi
 }
 

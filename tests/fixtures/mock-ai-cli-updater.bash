@@ -95,7 +95,7 @@ if [[ ${1:-} == --test-session ]]; then
 	USER_BIN="$FIXTURE_ROOT/bin"
 	FINAL=2.0.0
 	safe_path() { [[ $1 == "$FIXTURE_ROOT/"* ]]; }
-	verify_session codex "$USER_BIN/codex"
+	verify_session "${3:-codex}" "$USER_BIN/${3:-codex}"
 	exit
 fi
 
