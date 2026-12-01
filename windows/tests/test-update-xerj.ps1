@@ -31,6 +31,7 @@ $global:xerjTestCodexCalls = 0
 $global:xerjTestLatestCalls = 0
 $global:xerjTestLegacyResponse = $false
 $global:xerjTestReleaseUri = 'https://github.com/xerj-org/xerj/releases/tag/v1.2.3'
+$global:xerjTestExitCode = 0
 $global:xerjTestBanner = 'xerj v1.2.3'
 $global:xerjTestOpenCodeVersion = '1.2.3'
 $global:xerjTestCrushVersion = '0.88.0'
@@ -154,10 +155,11 @@ function Start-Process {
         [IO.File]::WriteAllText($RedirectStandardOutput, $global:xerjTestBanner)
         [IO.File]::WriteAllText($RedirectStandardError, '')
     }
-    $process = [pscustomobject]@{ ExitCode = 0 }
+    $process = [pscustomobject]@{ Handle = 1; ExitCode = $global:xerjTestExitCode }
     $process | Add-Member -MemberType ScriptMethod -Name WaitForExit -Value {
         if ($args.Count -gt 0) { return $true }
     }
+    $process | Add-Member -MemberType ScriptMethod -Name Refresh -Value {}
     $process | Add-Member -MemberType ScriptMethod -Name Dispose -Value {}
     return $process
 }
@@ -333,7 +335,16 @@ base_url = "http://127.0.0.1:8080"
     & $updater -Version 'v1.2.3' -ErrorAction SilentlyContinue
     Assert-True ($LASTEXITCODE -eq 1) 'Mismatched staged version accepted'
     Assert-True ((Get-Content -Raw $binary) -eq 'fixture binary; never execute') 'Binary changed after version mismatch'
+    $global:xerjTestBanner = 'xerj 1.2.3'
+    & $updater -BinaryOnly -Version 'v1.2.3'
+    Assert-True ($LASTEXITCODE -eq 0) 'Version without v prefix was rejected'
     $global:xerjTestBanner = 'xerj v1.2.3'
+    foreach ($code in @(1, $null)) {
+        $global:xerjTestExitCode = $code
+        & $updater -BinaryOnly -Version 'v1.2.3'
+        Assert-True ($LASTEXITCODE -eq 1) 'Correct banner bypassed a failed or missing exit code'
+    }
+    $global:xerjTestExitCode = 0
     $savedTemp = $env:TEMP
     $savedTmp = $env:TMP
     $savedTmpDir = $env:TMPDIR
@@ -403,7 +414,7 @@ finally {
     $env:OS = $originalOs
     $env:CRUSH_GLOBAL_CONFIG = $originalCrush
     $env:XERJ_URL = $originalUrl
-    Remove-Variable -Name xerjTestBadDigest, xerjTestDuplicate, xerjTestCodexCalls -Scope Global
+    Remove-Variable -Name xerjTestExitCode, xerjTestBadDigest, xerjTestDuplicate, xerjTestCodexCalls -Scope Global
     Remove-Variable -Name xerjTestLatestCalls, xerjTestLegacyResponse, xerjTestReleaseUri, xerjTestBanner -Scope Global
     Remove-Variable -Name xerjTestOpenCodeVersion, xerjTestCrushVersion, xerjTestMissing, xerjTestCodexEntry -Scope Global
     Remove-Variable -Name xerjTestLegacyJson -Scope Global

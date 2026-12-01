@@ -175,13 +175,23 @@ function Confirm-StagedXerj {
     }
     $process = Start-Process @arguments
     try {
-        if (-not $process.WaitForExit(15000)) {
+        # Keep the native handle open so ExitCode remains available after exit.
+        $null = $process.Handle
+        if (-not $process.WaitForExit(60000)) {
             $process.Kill()
             throw 'Staged executable timed out during its version check.'
         }
         $process.WaitForExit()
-        if ($process.ExitCode -ne 0 -or ([IO.File]::ReadAllText($stdout)).TrimEnd() -cne "xerj $Tag") {
-            throw 'Staged executable failed its version check.'
+        $process.Refresh()
+        $exitCode = $process.ExitCode
+        if ($null -eq $exitCode) { throw 'Staged executable exit code was unavailable.' }
+        if ($exitCode -ne 0) { throw "Staged executable failed its version check (exit code $exitCode)." }
+        if ((Get-Item -LiteralPath $stdout).Length -gt 4096) {
+            throw 'Staged executable produced excessive version output.'
+        }
+        $reported = [IO.File]::ReadAllText($stdout).TrimEnd("`r", "`n")
+        if ($reported -cnotin @("xerj $Tag", "xerj $($Tag.Substring(1))")) {
+            throw "Staged executable did not report the expected xerj version $Tag."
         }
     }
     finally { $process.Dispose() }

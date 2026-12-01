@@ -247,6 +247,11 @@ already-installed PSScriptAnalyzer; it does not install it.
   OpenCode requires an exact GitHub release asset/digest and one regular root
   executable entry; Crush requires `crush.exe` in the expected versioned archive
   folder. Reject duplicates and checksum failures before activation.
+  Xerj's staged version probe must compare the semantic version while accepting
+  the official output with or without a leading `v`, and allow slow first
+  startup on Windows within the timeout. Cache the process handle before
+  waiting and require a confirmed zero exit code. Check the output file size
+  before reading the banner.
 - The validator now checks that `psfmt.ps1` exists and declares PowerShell 7,
   and that the launcher mentions `pwsh.exe` and `powershell.exe`. It still does
   not execute any of them.
