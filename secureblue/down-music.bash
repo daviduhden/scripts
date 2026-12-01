@@ -39,11 +39,14 @@ error() {
 
 # ---------- Utility functions ----------
 
+runtime_script=$(readlink -f -- "${BASH_SOURCE[0]:-$0}")
 require_cmd() {
-	if ! command -v "$1" >/dev/null 2>&1; then
-		error "Missing required command: $1"
-		exit 1
-	fi
+	command -v "$1" >/dev/null 2>&1 && return 0
+	local helper="${runtime_script%/*}/ensure-runtime-command" dir
+	if [[ ! -f $helper ]]; then helper="${runtime_script%/*}/../scripts/ensure-runtime-command.bash"; fi
+	dir=$(/bin/bash "$helper" secureblue "$1") || return 1
+	if ! command -v "$1" >/dev/null 2>&1; then export PATH="$dir:$PATH"; fi
+	command -v "$1" >/dev/null
 }
 
 cleanup() {

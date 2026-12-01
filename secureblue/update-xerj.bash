@@ -43,8 +43,14 @@ error() {
 	printf '%s [ERROR] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >&2
 	exit 1
 }
+runtime_script=$(readlink -f -- "${BASH_SOURCE[0]:-$0}")
 require_cmd() {
-	command -v "$1" >/dev/null 2>&1 || error "Required command '$1' not found."
+	command -v "$1" >/dev/null 2>&1 && return 0
+	local helper="${runtime_script%/*}/ensure-runtime-command" dir
+	if [[ ! -f $helper ]]; then helper="${runtime_script%/*}/../scripts/ensure-runtime-command.bash"; fi
+	dir=$(/bin/bash "$helper" secureblue "$1") || return 1
+	if ! command -v "$1" >/dev/null 2>&1; then export PATH="$dir:$PATH"; fi
+	command -v "$1" >/dev/null
 }
 
 usage() {
@@ -172,6 +178,7 @@ main() {
 	local bin_dir="$HOME/.local/bin"
 	parse_args "$@"
 	[[ $EUID -ne 0 ]] || error 'Run as the desktop user, without run0.'
+	if ((VERIFY_ATTESTATION)); then require_cmd gh; fi
 	xerj_find_clients || return 1
 	umask 077
 	for client in curl "$PERL_CMD" sha256sum cmp install timeout flock; do

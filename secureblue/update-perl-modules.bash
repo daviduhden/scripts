@@ -64,11 +64,14 @@ Environment:
 EOF
 }
 
+runtime_script=$(readlink -f -- "${BASH_SOURCE[0]:-$0}")
 require_cmd() {
-	command -v "$1" >/dev/null 2>&1 || {
-		error "Required command '$1' not found."
-		exit 1
-	}
+	command -v "$1" >/dev/null 2>&1 && return 0
+	local helper="${runtime_script%/*}/ensure-runtime-command" dir
+	if [[ ! -f $helper ]]; then helper="${runtime_script%/*}/../scripts/ensure-runtime-command.bash"; fi
+	dir=$(/bin/bash "$helper" secureblue "$1") || return 1
+	if ! command -v "$1" >/dev/null 2>&1; then export PATH="$dir:$PATH"; fi
+	command -v "$1" >/dev/null
 }
 
 # Homebrew on SecureBlue may not be on PATH for non-login shells.
@@ -132,9 +135,7 @@ ensure_cpanm() {
 		CPANM_BIN="$PERL_LOCAL_LIB/bin/cpanm"
 		return 0
 	fi
-	error "cpanm not found; install App::cpanminus" \
-		"(for example 'brew install cpanminus')."
-	exit 1
+	require_cmd "$CPANM_BIN"
 }
 
 # cpan-outdated ships with App::cpanoutdated; install it on demand in the
@@ -188,9 +189,16 @@ main() {
 	parse_args "$@"
 	ensure_path
 	setup_local_lib
-	require_cmd "$PERL_BIN"
-	ensure_cpanm
-	ensure_cpan_outdated
+	if ((LIST_ONLY)); then
+		if ! command -v "$PERL_BIN" >/dev/null || ! command -v cpan-outdated >/dev/null; then
+			error 'Listing outdated modules requires Perl and cpan-outdated.'
+			return 1
+		fi
+	else
+		require_cmd "$PERL_BIN"
+		ensure_cpanm
+		ensure_cpan_outdated
+	fi
 
 	if [[ ! -d $PERL_LOCAL_LIB ]]; then
 		warn "Local Perl library does not exist yet: $PERL_LOCAL_LIB"

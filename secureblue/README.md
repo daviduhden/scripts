@@ -63,6 +63,11 @@ without their source extensions; they are not user-facing commands.
 
 ## AI CLI updates
 
+For missing command-line dependencies, helpers such as `down-music` and
+`sync-gh-repos` use the desktop user's Homebrew installation. They resolve
+the formula prefix so a newly installed executable works in the same run.
+Host services and desktop components still come from the SecureBlue image.
+
 Set up Homebrew using your SecureBlue configuration, then run
 `update-ai-clis` as your desktop user. The updater uses the platform's
 Homebrew dispatcher and its authorization policy. It discovers the Homebrew

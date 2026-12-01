@@ -61,11 +61,14 @@ cleanup_tmp_files() {
 
 trap cleanup_tmp_files EXIT
 
+runtime_script=$(readlink -f -- "${BASH_SOURCE[0]:-$0}")
 require_cmd() {
-	command -v "$1" >/dev/null 2>&1 || {
-		error "Required command '$1' not found."
-		exit 1
-	}
+	command -v "$1" >/dev/null 2>&1 && return 0
+	local helper="${runtime_script%/*}/ensure-runtime-command" dir
+	if [[ ! -f $helper ]]; then helper="${runtime_script%/*}/../scripts/ensure-runtime-command.bash"; fi
+	dir=$(/bin/bash "$helper" secureblue "$1") || return 1
+	if ! command -v "$1" >/dev/null 2>&1; then export PATH="$dir:$PATH"; fi
+	command -v "$1" >/dev/null
 }
 
 detect_root_cmd() {
@@ -219,14 +222,6 @@ ensure_rust() {
 	error "Rust installation seems to have failed" \
 		"(cargo not found in PATH)."
 	exit 1
-}
-
-ensure_git() {
-	if ! command -v git >/dev/null 2>&1; then
-		error "git is required but not installed." \
-			"Please install git and rerun."
-		exit 1
-	fi
 }
 
 brew_cmd_path() {
@@ -511,7 +506,7 @@ check_prereqs() {
 	require_cmd awk
 	require_cmd mktemp
 	ensure_rust
-	ensure_git
+	require_cmd git
 	ensure_build_deps
 }
 
