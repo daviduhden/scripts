@@ -152,7 +152,9 @@ run directly.
 ## xerj
 
 The updater installs xerj in `%LOCALAPPDATA%\Programs\xerj\xerj.exe` for the
-current user. Close a running xerj process before replacing its binary.
+current user, or under `%USERPROFILE%\Programs\xerj` when the default path
+does not pass the private-directory checks. Close a running xerj process before
+replacing its binary.
 
 ```powershell
 update-xerj --help
@@ -166,6 +168,9 @@ updater configures the supported installed agents. See the [xerj configuration
 guide](../docs/update-xerj.md) for authentication and config paths.
 
 Run the offline regression with `pwsh -NoProfile -File windows/tests/test-update-xerj.ps1`.
+If the system temporary directory has shared write permissions, the updater
+uses a GUID-named staging directory directly under the current user's profile
+after validating that profile instead.
 
 ## Verified and recoverable release updates
 

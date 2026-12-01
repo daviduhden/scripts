@@ -212,6 +212,11 @@ already-installed PSScriptAnalyzer; it does not install it.
   SHA-256 against an exact published filename/digest line before reading only
   the expected executable entry. Keep its per-user destination and absolute
   MCP command paths. Default registration processes the installed clients.
+  If `%TEMP%` fails the private-directory check, use a GUID-named staging
+  directory directly under the validated current user's profile and clean it
+  up through the same bounded path check.
+  If `%LOCALAPPDATA%\Programs\xerj` fails the same check, publish under
+  `%USERPROFILE%\Programs\xerj` after validating that fallback.
   Validate selectors and endpoint syntax before any install or config write.
   Follow the user scopes and schemas in the
   [xerj configuration matrix](../../../docs/update-xerj.md). OpenCode V2
@@ -221,8 +226,10 @@ already-installed PSScriptAnalyzer; it does not install it.
   MCP registration does not start a node; document local authenticated startup
   and inherited `XERJ_AUTH` separately. Never run the updater for validation.
   Use `pwsh -NoProfile -File windows/tests/test-update-xerj.ps1` instead:
-  it redirects configuration and install paths into temporary directories,
-  mocks downloads and Codex, and checks repeated updates and failure paths.
+  it redirects configuration and install paths into a GUID-named private
+  directory under the current user's profile, mocks downloads and Codex, and
+  checks repeated updates and failure paths. This avoids inheriting shared
+  `%TEMP%` ACLs on isolated Windows profiles.
   Resolve the default version using a HEAD request to the public release
   redirect, not the shared GitHub API quota. Validate the final repository/tag
   URL and support both Windows PowerShell's `ResponseUri` and PowerShell 7's

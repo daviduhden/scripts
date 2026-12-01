@@ -13,7 +13,9 @@ param()
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-$testRoot = Join-Path ([IO.Path]::GetTempPath()) ('xerj-tests-' + [guid]::NewGuid().ToString('N'))
+$testHome = if ($env:USERPROFILE) { $env:USERPROFILE } else { $HOME }
+$testRoot = Join-Path $testHome ('xerj-tests-' + [guid]::NewGuid().ToString('N'))
+$originalProfile = $env:USERPROFILE
 $originalLocal = $env:LOCALAPPDATA
 $originalConfig = $env:XDG_CONFIG_HOME
 $originalCodex = $env:CODEX_HOME
@@ -161,6 +163,7 @@ function Start-Process {
 }
 
 try {
+    $env:USERPROFILE = $testRoot
     $env:LOCALAPPDATA = Join-Path $testRoot 'local'
     $env:XDG_CONFIG_HOME = Join-Path $testRoot "config with spaces and 'quote"
     $env:CODEX_HOME = Join-Path $testRoot 'codex'
@@ -331,6 +334,23 @@ base_url = "http://127.0.0.1:8080"
     Assert-True ($LASTEXITCODE -eq 1) 'Mismatched staged version accepted'
     Assert-True ((Get-Content -Raw $binary) -eq 'fixture binary; never execute') 'Binary changed after version mismatch'
     $global:xerjTestBanner = 'xerj v1.2.3'
+    $savedTemp = $env:TEMP
+    $savedTmp = $env:TMP
+    $savedTmpDir = $env:TMPDIR
+    $env:LOCALAPPDATA = $null
+    try {
+        $env:TMPDIR = $env:TMP = $env:TEMP = Join-Path $testRoot 'missing-temp'
+        $diagnostic = & $updater -BinaryOnly -Version 'v1.2.3' 6>&1
+        Assert-True ($LASTEXITCODE -eq 0 -and [IO.File]::Exists((Join-Path $testRoot 'Programs/xerj/xerj.exe'))) 'Profile fallback was not used'
+        Assert-True (($diagnostic -join "`n") -match 'private staging under the user profile') 'Temporary staging did not fall back'
+        Assert-True (@(Get-ChildItem -LiteralPath $testRoot -Filter 'update-xerj-*').Count -eq 0) 'Fallback staging directory was left behind'
+    }
+    finally {
+        $env:TMPDIR = $savedTmpDir
+        $env:TMP = $savedTmp
+        $env:TEMP = $savedTemp
+        $env:LOCALAPPDATA = Join-Path $testRoot 'local'
+    }
     # Windows sharing semantics must be tested on Windows, not inferred from Unix.
     if ([Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([Runtime.InteropServices.OSPlatform]::Windows)) {
         $locked = [IO.File]::Open($binary, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
@@ -374,6 +394,7 @@ base_url = "http://127.0.0.1:8080"
     Write-Output 'PASS: latest release without API, redirect validation, install, repeated update, preserved settings and existing backup, Codex registration, checksum and version rejection, JSONC refusal'
 }
 finally {
+    $env:USERPROFILE = $originalProfile
     $env:LOCALAPPDATA = $originalLocal
     $env:XDG_CONFIG_HOME = $originalConfig
     $env:CODEX_HOME = $originalCodex
@@ -387,8 +408,8 @@ finally {
     Remove-Variable -Name xerjTestOpenCodeVersion, xerjTestCrushVersion, xerjTestMissing, xerjTestCodexEntry -Scope Global
     Remove-Variable -Name xerjTestLegacyJson -Scope Global
     $resolved = [IO.Path]::GetFullPath($testRoot)
-    $tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\', '/')
-    if ((Split-Path $resolved) -eq $tempRoot -and (Split-Path $resolved -Leaf) -match '^xerj-tests-[a-f0-9]{32}$') {
+    if ((Split-Path $resolved) -eq [IO.Path]::GetFullPath($testHome).TrimEnd('\', '/') -and
+        (Split-Path $resolved -Leaf) -match '^xerj-tests-[a-f0-9]{32}$') {
         Remove-Item -LiteralPath $resolved -Recurse -Force
     }
 }

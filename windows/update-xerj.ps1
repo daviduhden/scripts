@@ -94,6 +94,48 @@ function Assert-XerjPrivateDirectory {
     }
 }
 
+function Get-XerjStageRoot {
+    try {
+        $temporary = [IO.Path]::GetTempPath()
+        if (-not [IO.Directory]::Exists($temporary)) { throw 'Temporary directory unavailable.' }
+        Assert-XerjPrivateDirectory $temporary
+        return $temporary
+    }
+    catch {
+        $userHome = if ($env:USERPROFILE) { $env:USERPROFILE } else { $HOME }
+        if (-not $userHome) { throw }
+        try {
+            Assert-XerjPrivateDirectory $userHome
+        }
+        catch {
+            throw "Temporary staging is not trusted and the user profile is unavailable for private staging: $($_.Exception.Message)"
+        }
+        Write-Info 'The system temporary directory is not trusted; using private staging under the user profile.'
+        return $userHome
+    }
+}
+
+function Get-XerjInstallRoot {
+    try {
+        $localRoot = Join-Path $env:LOCALAPPDATA 'Programs/xerj'
+        Assert-XerjPrivateDirectory $localRoot
+        return $localRoot
+    }
+    catch {
+        $userHome = if ($env:USERPROFILE) { $env:USERPROFILE } else { $HOME }
+        if (-not $userHome) { throw }
+        $profileRoot = Join-Path $userHome 'Programs/xerj'
+        try {
+            Assert-XerjPrivateDirectory $profileRoot
+        }
+        catch {
+            throw "The default xerj installation directory is not trusted and the user profile fallback is unavailable: $($_.Exception.Message)"
+        }
+        Write-Info 'The default xerj installation directory is not trusted; using the user profile.'
+        return $profileRoot
+    }
+}
+
 function Save-Config {
     param([string]$Path, [string]$Text, [AllowNull()][object]$Original)
     if ($null -ne $Original -and $Text -ceq $Original) { return }
@@ -169,6 +211,7 @@ function Get-XerjLatestTag {
 # Install and configure
 # ---------------------------------------------------------------------------
 $stage = $null
+$stageRoot = $null
 function Test-JsonDateCoercion {
     param($Value)
 
@@ -643,10 +686,9 @@ try {
     if ($tag -cnotmatch '^v[0-9][A-Za-z0-9.+-]*$') { throw 'Invalid release tag.' }
     $asset = "xerj-$($tag.Substring(1))-$target-pc-windows-msvc.zip"
     $base = "https://github.com/xerj-org/xerj/releases/download/$tag"
-    $tempRoot = [IO.Path]::GetTempPath().TrimEnd('\', '/')
-    Assert-XerjPrivateDirectory $tempRoot
-    $stage = Join-Path $tempRoot ('update-xerj-' + [guid]::NewGuid().ToString('N'))
-    $null = New-Item -ItemType Directory -Path $stage
+    $stageRoot = Get-XerjStageRoot
+    $candidate = Join-Path $stageRoot ('update-xerj-' + [guid]::NewGuid().ToString('N'))
+    $stage = (New-Item -ItemType Directory -Path $candidate).FullName
     Assert-XerjPrivateDirectory $stage
     $archive = Join-Path $stage $asset
     Invoke-WebRequest "$base/$asset" -OutFile $archive -TimeoutSec 300 -UseBasicParsing
@@ -675,8 +717,7 @@ try {
             ($entry.ExternalAttributes -band ([IO.FileAttributes]::Directory -bor [IO.FileAttributes]::ReparsePoint))) {
             throw 'Invalid executable entry in release.'
         }
-        $root = Join-Path $env:LOCALAPPDATA 'Programs/xerj'
-        Assert-XerjPrivateDirectory $root
+        $root = Get-XerjInstallRoot
         $null = New-Item -ItemType Directory -Force -Path $root
         Assert-XerjPrivateDirectory $root
         $binary = Join-Path $root 'xerj.exe'
@@ -761,10 +802,11 @@ catch {
 }
 finally {
     if ($stage -and (Test-Path -LiteralPath $stage)) {
-        # Only remove our GUID-named direct child of the system temp directory.
+        # Only remove our GUID-named direct child of the selected private root.
         $resolved = [IO.Path]::GetFullPath($stage)
-        $parent = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\', '/')
-        if ((Split-Path $resolved) -eq $parent -and (Split-Path $resolved -Leaf) -match '^update-xerj-[a-f0-9]{32}$') {
+        $leaf = Split-Path $resolved -Leaf
+        if ($leaf -match '^update-xerj-[a-f0-9]{32}$' -and
+            $resolved -eq [IO.Path]::GetFullPath((Join-Path $stageRoot $leaf))) {
             Remove-Item -LiteralPath $resolved -Recurse -Force
         }
     }
