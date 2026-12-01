@@ -182,7 +182,7 @@ if [[ ${1:-} == --test-dependencies ]]; then
 			installed[${argument%%=*}]=${argument#*=}
 		done
 	}
-	for program in curl jq openssl perl cosign; do
+	for program in curl jq rg openssl perl cosign; do
 		ln -sf /bin/true "$FIXTURE_ROOT/bin/$program"
 	done
 	export PATH="$FIXTURE_ROOT/bin:$PATH"

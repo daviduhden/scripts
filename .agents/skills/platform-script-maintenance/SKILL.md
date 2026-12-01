@@ -193,6 +193,9 @@ tool is missing, report the check as skipped rather than passed.
 - Debian repository installers must bootstrap the downloader and GPG from
   the base repositories before fetching or checking a signing key. Account
   for external decompressors invoked by tar.
+- Maintain jq and ripgrep once under the updater lock on Debian (APT) and
+  SecureBlue (Homebrew core), including when agents are current. Verify the
+  ripgrep executable as `rg` and keep check-only runs read-only.
 - The Debian and SecureBlue `update-ai-clis` wrappers use the same private
   Linux helper. Debian installs globally: its wrapper re-execs the whole
   helper through `sudo`, the helper requires root there, publishes launchers in

@@ -312,7 +312,11 @@ ensure_packages() {
 	# Swival uses uv-managed Python. The native agents need no language runtime.
 	# APT resolves the package runtime for Claude/Crush. The text/crypto
 	# tools below are needed only by the corresponding delivery adapters.
-	if [[ $agent != claude ]]; then required+=(jq); fi
+	if [[ $agent == utilities ]]; then
+		required=(jq ripgrep)
+	elif [[ $agent != claude ]]; then
+		required+=(jq)
+	fi
 	if [[ $phase == install ]]; then
 		case "$agent" in
 		opencode | bun) required+=(openssl perl) ;;
@@ -354,6 +358,7 @@ ensure_packages() {
 		done
 	fi
 	for command in "${required[@]}"; do
+		if [[ $command == ripgrep ]]; then command=rg; fi
 		if [[ $command != ca-certificates ]]; then
 			command -v "$command" >/dev/null || return
 		fi
@@ -1322,6 +1327,12 @@ setup_runtime() {
 	WORK_DIR=$(mktemp -d /tmp/scripts-ai-clis.XXXXXX) || return
 	if [[ $PLATFORM == secureblue ]]; then
 		locate_brew && setup_metadata_tools || return
+		local BREW_DEPENDENCIES=$'jq\nripgrep'
+		refresh_brew && ensure_brew_runtime || return
+		JQ=$BREW_PREFIX/bin/jq
+		[[ -x $JQ ]] && safe_path "$JQ" || return 1
+	else
+		ensure_packages utilities || return
 	fi
 	set_probe_path
 	find_npm_prefix

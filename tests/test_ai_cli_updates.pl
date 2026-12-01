@@ -202,7 +202,8 @@ subtest 'build metadata and newer version cores never trigger a reinstall' =>
 
 subtest 'APT upgrades required tools and reuses shared dependencies' => sub {
     my $root = sandbox();
-    my $run  = run_updater( $root, {}, '--test-dependencies', 'codex',
+    my $run =
+      run_updater( $root, {}, '--test-dependencies', 'utilities', 'codex',
         'claude', 'opencode' );
     is( $run->{returncode}, 0, 'missing and outdated tools are installed' )
       or diag $run->{stdout} . $run->{stderr};
@@ -212,7 +213,7 @@ subtest 'APT upgrades required tools and reuses shared dependencies' => sub {
     my @packages = sort( $events =~ /^package (.+)$/mg );
     is_deeply(
         \@packages,
-        [qw(cosign curl jq openssl perl)],
+        [qw(cosign curl jq openssl perl ripgrep)],
         'only missing or outdated tools are installed, once each'
     );
     write_file( "$root/events", '' );

@@ -79,6 +79,10 @@ limited to user-scope packages. The scripts preserve existing shell
 configuration. Profiles or terminal applications that change PATH can affect
 which executable is launched.
 
+On each normal run with a supported
+agent, SecureBlue maintains jq and ripgrep from Homebrew core, and Debian
+maintains the corresponding APT packages. Check mode skips this step.
+
 On SecureBlue, official Homebrew formulae/casks and publisher-maintained taps
 are preferred for available agents and dependencies. Homebrew-managed agents
 use the configured Homebrew prefix; agents without a supported Homebrew package
