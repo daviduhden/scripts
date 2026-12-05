@@ -8,6 +8,7 @@ set -euo pipefail
 # shellcheck source-path=SCRIPTDIR source=../../scripts/update-ai-clis-linux.bash
 source "$1"
 release_helper=${1%/*}/release-verify.pl
+export DAEMON_FIXTURE="${BASH_SOURCE[0]%/*}/mock-ai-cli-daemon.bash"
 shift
 
 if [[ ${1:-} == --test-swival ]]; then
@@ -192,6 +193,7 @@ if [[ ${1:-} == --test-dependencies ]]; then
 fi
 
 setup_runtime() {
+	JQ=$(command -v jq)
 	ARCH=amd64
 	HOME_DIR="$HOME"
 	WORK_DIR="$HOME_DIR/work"
@@ -241,6 +243,9 @@ install_debian() {
 	[[ ${FIXTURE_INSTALL_FAIL:-} != "$1" ]] || return 1
 	[[ ${FIXTURE_INSTALL_NOOP:-} != "$1" ]] || return 0
 	printf '#!/bin/sh\nprintf "%%s\\n" "%s %s"\n' "$1" "$LATEST" >"$MANAGED"
+	if [[ $1 == codex || $1 == opencode ]]; then
+		printf '#!/bin/sh\nexec "%s" "%s" "%s"\n' "$DAEMON_FIXTURE" "$LATEST" "\$@" >"$MANAGED"
+	fi
 	chmod 0755 "$MANAGED"
 }
 

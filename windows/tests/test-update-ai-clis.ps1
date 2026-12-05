@@ -340,29 +340,54 @@ try {
     $Check = $false
 
     function Invoke-TestDaemon {
-        Assert-True (($args -join ' ') -eq 'app-server daemon update') 'Wrong daemon command'
+        if (($args -join ' ') -eq 'app-server daemon version') {
+            $global:LASTEXITCODE = 0
+            return '{"managedCodexVersion":"1.0.0","appServerVersion":"1.0.0"}'
+        }
+        Assert-True (($args -join ' ') -eq 'app-server daemon update --from-cli --yes') 'Wrong daemon command'
         $script:DaemonCalls++
         $global:LASTEXITCODE = $script:DaemonExit
-        return (@{ status = $script:DaemonStatus; installedVersion = '1.2.3'; runningVersion = $null } | ConvertTo-Json)
+        return (@{ status = $script:DaemonStatus; installedVersion = '1.2.3'; runningVersion = '1.2.3' } | ConvertTo-Json)
     }
     $script:CodexExe = 'Invoke-TestDaemon'
     $script:DaemonCalls = 0
     $script:DaemonExit = 0
     $script:DaemonStatus = 'updated'
-    Invoke-CodexDaemonUpdate
+    Invoke-CodexDaemonUpdate $script:CodexExe '1.2.3'
     $script:DaemonStatus = 'noUpdate'
-    Invoke-CodexDaemonUpdate
+    Invoke-CodexDaemonUpdate $script:CodexExe '1.2.3'
     $Check = $true
-    Invoke-CodexDaemonUpdate
+    Invoke-CodexDaemonUpdate $script:CodexExe '1.2.3'
     Assert-True ($script:DaemonCalls -eq 2) 'Check mode invoked daemon update'
     $Check = $false
     foreach ($case in @(@{ Exit = 7; Status = 'updated' }, @{ Exit = 0; Status = 'unsupported' })) {
         $script:DaemonExit = $case.Exit
         $script:DaemonStatus = $case.Status
         $failed = $false
-        try { Invoke-CodexDaemonUpdate } catch { $failed = $true }
+        try { Invoke-CodexDaemonUpdate $script:CodexExe '1.2.3' } catch { $failed = $true }
         Assert-True $failed 'Daemon failure was not propagated'
     }
+    function Invoke-TestOpenCodeService {
+        $global:LASTEXITCODE = 0
+        switch ($args -join ' ') {
+            'service status' { return 'http://localhost:1234' }
+            'debug paths' { return "state      $testRoot" }
+            'service restart' {
+                $script:ServiceRestarts++
+                Set-Content -LiteralPath (Join-Path $testRoot 'service.json') -Value '{"url":"http://localhost:1234","version":"1.2.3"}'
+            }
+            default { throw "Unexpected OpenCode command: $args" }
+        }
+    }
+    $script:ServiceRestarts = 0
+    Set-Content -LiteralPath (Join-Path $testRoot 'service.json') -Value '{"url":"http://localhost:1234","version":"1.0.0"}'
+    $Check = $true
+    Sync-OpenCodeService 'Invoke-TestOpenCodeService' '1.2.3'
+    $Check = $false
+    Assert-True ($script:ServiceRestarts -eq 0) 'Check restarted OpenCode'
+    Sync-OpenCodeService 'Invoke-TestOpenCodeService' '1.2.3'
+    Sync-OpenCodeService 'Invoke-TestOpenCodeService' '1.2.3'
+    Assert-True ($script:ServiceRestarts -eq 1) 'Expected exactly one OpenCode restart'
     & {
         $Agent = @()
         $Target = @()

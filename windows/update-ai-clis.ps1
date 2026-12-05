@@ -1399,21 +1399,60 @@ function Install-Codex {
 # Codex daemon (independent managed package)
 # ---------------------------------------------------------------------------
 function Invoke-CodexDaemonUpdate {
-    if ($Check) {
-        Write-Info 'Codex daemon: update skipped in check mode.'
-        return
-    }
-    # The official lifecycle command respects CODEX_HOME, updates the separate
-    # daemon package and restarts only a daemon that was already running.
+    param([string]$Executable, [string]$Version)
     $PSNativeCommandUseErrorActionPreference = $false
-    Write-Info 'Codex daemon: checking for a stable update (a running daemon may restart).'
-    $output = & $script:CodexExe app-server daemon update
+    $wasRunning = $false
+    $output = & $Executable app-server daemon version
+    if ($LASTEXITCODE -eq 0) {
+        $state = ($output -join "`n") | ConvertFrom-Json
+        $wasRunning = $true
+        Write-Info "Codex daemon: running $($state.appServerVersion), installed $($state.managedCodexVersion), CLI $Version"
+        if ($state.managedCodexVersion -ceq $Version -and $state.appServerVersion -ceq $Version) { return }
+    }
+    else {
+        $codexHome = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $HOME '.codex' }
+        $manifest = Join-Path $codexHome 'packages/app-server-daemon/current/codex-package.json'
+        $installed = if (Test-Path -LiteralPath $manifest -PathType Leaf) {
+            (Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json).version
+        }
+        Write-Info "Codex daemon: running version unavailable, installed $installed, CLI $Version"
+        if ($installed -ceq $Version) { return }
+    }
+    if ($Check) { return }
+    $output = & $Executable app-server daemon update --from-cli --yes
     if ($LASTEXITCODE -ne 0) { throw "Codex daemon update failed (exit code $LASTEXITCODE)." }
     $result = ($output -join "`n") | ConvertFrom-Json
-    if ($result.status -notin @('updated', 'noUpdate')) {
-        throw "Codex daemon update was not completed: $($result | ConvertTo-Json -Compress)"
+    if ($result.status -notin @('updated', 'noUpdate') -or $result.installedVersion -cne $Version -or
+        (($wasRunning -or $null -ne $result.runningVersion) -and $result.runningVersion -cne $Version)) {
+        throw "Codex daemon update failed version verification for $Version."
     }
-    Write-Info "Codex daemon: $($result.status) (installed $($result.installedVersion), running $($result.runningVersion))."
+    Write-Info "Codex daemon: verified installed version $Version"
+}
+
+function Sync-OpenCodeService {
+    param([string]$Executable, [string]$Version)
+    for ($attempt = 1; $attempt -le 2; $attempt++) {
+        $endpoint = & $Executable service status
+        if ($LASTEXITCODE -ne 0) { throw 'Could not query OpenCode service status.' }
+        if ($endpoint -eq 'stopped' -and $attempt -eq 1) {
+            Write-Info 'OpenCode service: stopped'
+            return
+        }
+        if ($endpoint -notmatch '^https?://') { throw 'Expected a running OpenCode service.' }
+        $paths = & $Executable debug paths
+        if ($LASTEXITCODE -ne 0) { throw 'Could not locate OpenCode service registration.' }
+        $directory = @(@($paths) -cmatch '^state\s+' -replace '^state\s+', '')
+        if ($directory.Count -ne 1 -or -not [IO.Path]::IsPathFullyQualified($directory[0])) { throw 'Invalid OpenCode state path.' }
+        $registration = Get-Content -LiteralPath (Join-Path $directory[0] 'service.json') -Raw | ConvertFrom-Json
+        if ($registration.url -cne $endpoint) { throw 'OpenCode service registration changed during version check.' }
+        $running = $registration.version
+        if (-not $running) { throw 'OpenCode service returned an empty version.' }
+        Write-Info "OpenCode service: running $running, CLI $Version"
+        if ($running -ceq $Version -or $Check) { return }
+        if ($attempt -eq 2) { throw "OpenCode service restart failed version verification for $Version." }
+        $null = & $Executable service restart
+        if ($LASTEXITCODE -ne 0) { throw 'OpenCode service restart failed.' }
+    }
 }
 
 # GitHub Copilot's standalone archive contains the executable and bundled
@@ -2073,6 +2112,10 @@ function Invoke-CliUpdate {
         $current = if ($Pin) { Test-VersionEqual $initial.Version $wanted } else { Test-StableVersionAtLeast $initial.Version $wanted }
         if ($Check) {
             if ($initial.Found -and -not $initial.Version) { throw 'The existing installation did not report a usable version.' }
+            if ($initial.Path -and $initial.Version) {
+                if ($Name -eq 'codex') { Invoke-CodexDaemonUpdate $initial.Path $initial.Version }
+                if ($Name -eq 'opencode') { Sync-OpenCodeService $initial.Path $initial.Version }
+            }
             $row.Result = if (-not $current) { 'available' }
             elseif (-not (Test-VersionEqual $initial.Version $wanted)) { 'newer' }
             else { 'current' }
@@ -2142,10 +2185,8 @@ function Invoke-CliUpdate {
         if ($swivalUv -and (-not $swivalExistingUv -or $swivalExistingUv -ieq (Join-Path $script:SwivalBin 'uv.exe'))) {
             Add-WingetPin 'astral-sh.uv'
         }
-        if ($Name -eq 'codex' -and $UpdateCodexDaemon) {
-            if ($after.ActivePath -ne $script:CodexExe) { throw 'Daemon updates require the managed Codex installation.' }
-            Invoke-CodexDaemonUpdate
-        }
+        if ($Name -eq 'codex') { Invoke-CodexDaemonUpdate $after.ActivePath $after.ActiveVersion }
+        if ($Name -eq 'opencode') { Sync-OpenCodeService $after.ActivePath $after.ActiveVersion }
         $row.Result = if ($installed -and -not $initial.Found) { 'installed' }
         elseif ($installed) { 'updated' }
         elseif (-not (Test-VersionEqual $expected $wanted)) { 'newer' }
@@ -2196,7 +2237,7 @@ Usage: update-ai-clis [--check] [--force] [all | AGENT ...] [--help]
 Agents: opencode codex crush copilot-cli claude swival
 Options: --opencode-version VERSION, --codex-version VERSION, --crush-version VERSION,
          --update-codex-daemon
-Use no agents or all for all supported agents.
+Use no agents or all for all supported agents. Codex and OpenCode daemon checks are automatic.
 Windows: -Check reads versions only; -Target is the legacy selector.
 Windows also accepts bun as an explicit target, pinned -OpenCodeVersion,
 -CodexVersion and -CrushVersion, -Force, -RemoveWinget, -Wrappers, and

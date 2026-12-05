@@ -80,7 +80,7 @@ Bun is available as an explicit target.
 --check reports available updates without installing packages.
 --force reinstalls the selected managed release.
 --opencode-version, --codex-version and --crush-version take a stable version.
---update-codex-daemon updates the invoking user's managed Codex daemon.
+Codex and OpenCode daemons are checked automatically; --update-codex-daemon is retained for compatibility.
 --wrappers installs opt-in codex-yolo and opencode-auto commands.
 With no agents or with 'all', process every supported agent.
 
@@ -1374,16 +1374,62 @@ install_agent_wrapper() (
 	fi
 )
 
-update_codex_daemon() {
-	managed_path codex
-	can_update codex codex && [[ -x $MANAGED ]] || return 1
-	local -a command=("$MANAGED")
-	if [[ $PLATFORM == debian && -n ${SUDO_USER:-} && $SUDO_USER != root ]]; then
-		command=(sudo -H -u "$SUDO_USER" -- "$MANAGED")
+sync_agent_daemon() {
+	local agent=$1 executable=$2 state installed running="" endpoint attempt paths directory
+	local -a account=()
+	if [[ $PLATFORM == debian && $EUID == 0 && -n ${SUDO_USER:-} && $SUDO_USER != root ]]; then
+		account=(sudo -H -u "$SUDO_USER" --)
 	fi
-	local result
-	result=$("${command[@]}" app-server daemon update) || return
-	"$JQ" -e '.status == "updated" or .status == "noUpdate"' <<<"$result" >/dev/null
+	local -a command=("${account[@]}" "$executable")
+	if [[ $agent == opencode && $PLATFORM == secureblue ]]; then
+		command=(env JavaScriptCoreUseJIT=1 "$executable")
+	fi
+	if [[ $agent == codex ]]; then
+		if state=$("${command[@]}" app-server daemon version); then
+			running=$("$JQ" -er '.appServerVersion | strings' <<<"$state") || return 1
+			installed=$("$JQ" -r '.managedCodexVersion // "unavailable"' <<<"$state") || return
+			printf 'Codex daemon: running %s, installed %s, CLI %s\n' "$running" "$installed" "$FINAL"
+			if [[ $installed == "$FINAL" && $running == "$FINAL" ]]; then
+				return 0
+			fi
+		else
+			# The version command probes the live socket. Read the selected
+			# package as the same user when there is no responding daemon.
+			installed=$("${account[@]}" /bin/sh -c '
+				root=${CODEX_HOME:-"$HOME/.codex"}
+				manifest=$root/packages/app-server-daemon/current/codex-package.json
+				[ -r "$manifest" ] || exit 1
+				exec "$1" -er .version "$manifest"
+			' sh "$JQ") || installed=unavailable
+			printf 'Codex daemon: running version unavailable, installed %s, CLI %s\n' "$installed" "$FINAL"
+			[[ $installed != "$FINAL" ]] || return 0
+		fi
+		((CHECK == 0)) || return 0
+		state=$("${command[@]}" app-server daemon update --from-cli --yes) || return
+		EXPECTED_VERSION=$FINAL PRIOR_VERSION=$running "$JQ" -e '
+			(.status == "updated" or .status == "noUpdate") and
+			.installedVersion == env.EXPECTED_VERSION and has("runningVersion") and
+			(.runningVersion == env.EXPECTED_VERSION or (env.PRIOR_VERSION == "" and .runningVersion == null))
+		' <<<"$state" >/dev/null || return 1
+		printf 'Codex daemon: verified installed version %s\n' "$FINAL"
+		return 0
+	fi
+	for attempt in 1 2; do
+		endpoint=$("${command[@]}" service status) || return
+		if [[ $endpoint == stopped && $attempt == 1 ]]; then
+			printf 'OpenCode service: stopped\n'
+			return 0
+		fi
+		[[ $endpoint == http://* || $endpoint == https://* ]] || return 1
+		paths=$("${command[@]}" debug paths) || return
+		directory=$(sed -n 's/^state[[:space:]][[:space:]]*//p' <<<"$paths")
+		[[ $directory == /* ]] || return 1
+		running=$("${account[@]}" "$JQ" -er --arg url "$endpoint" "select(.url == \$url) | .version | strings | select(length > 0)" "$directory/service.json") || return
+		printf 'OpenCode service: running %s, CLI %s\n' "$running" "$FINAL"
+		[[ $running == "$FINAL" || $CHECK == 1 ]] && return 0
+		[[ $attempt == 1 ]] || return 1
+		"${command[@]}" service restart >/dev/null || return
+	done
 }
 
 main() {
@@ -1420,8 +1466,9 @@ main() {
 			warn "Could not install the optional wrapper for $agent."
 			RESULT=failed
 			status=1
-		elif ((ready && UPDATE_DAEMON && CHECK == 0)) && [[ $agent == codex && $RESULT != unsupported ]]; then
-			if ! update_codex_daemon; then
+		elif ((ready)) && [[ $RESULT != unsupported && -n $FINAL && ($agent == codex || $agent == opencode) ]]; then
+			if ! sync_agent_daemon "$agent" "${CANDIDATES[0]}"; then
+				warn "Could not verify or synchronize the $agent daemon with $FINAL."
 				RESULT=failed
 				status=1
 			fi

@@ -15,7 +15,6 @@ update-ai-clis swival
 update-ai-clis codex swival
 update-ai-clis --check
 update-ai-clis --force codex
-update-ai-clis --update-codex-daemon codex
 update-ai-clis bun
 ```
 
@@ -26,8 +25,19 @@ Homebrew metadata and needs the selected publisher tap and jq already available.
 `--codex-version VERSION` or `--crush-version VERSION` to request a stable
 release. SecureBlue accepts the version available through the selected
 Homebrew formula or cask and reports an unavailable pin as a failure.
-`--update-codex-daemon` updates the managed Codex daemon for the invoking
-account. A running daemon may restart. `--wrappers` installs optional
+Selecting Codex or OpenCode also checks the invoking user's daemon against
+the installed CLI version, including when the CLI is already current or pinned.
+Codex copies and pins the local CLI package with
+`app-server daemon update --from-cli --yes` when synchronization is needed.
+A running daemon may restart. If Codex cannot report a running version,
+the updater checks the selected daemon package manifest. After replacing the
+package it verifies the installed version and any running version.
+OpenCode restarts a running service on a version mismatch and verifies
+its registration again. A stopped service uses the installed binary at its
+next start. Check mode reports the versions without updating either daemon.
+The legacy `--update-codex-daemon` option still accepts Codex selections.
+
+`--wrappers` installs optional
 shortcuts for OpenCode and Codex. Linux uses the separate commands
 `opencode-auto` and `codex-yolo`; Windows uses PowerShell profile functions.
 Bun is an explicit target outside the default six agents. Debian uses its

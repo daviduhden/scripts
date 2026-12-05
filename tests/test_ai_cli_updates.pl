@@ -52,6 +52,10 @@ sub executable {
     my ( $directory, $name, $version ) = @_;
     my $path = "$directory/$name";
     write_file( $path, "#!/bin/sh\nprintf '%s\\n' '$version'\n" );
+    if ( $name eq 'codex' || $name eq 'opencode' ) {
+        write_file( $path,
+            "#!/bin/sh\n" . qq{exec "\$DAEMON_FIXTURE" "$version" "\$\@"\n} );
+    }
     chmod 0755, $path or die "cannot chmod $path: $!";
 }
 
@@ -112,6 +116,32 @@ subtest 'install, preview replacement, and repeated selective updates' => sub {
         qr/^dependencies /m,
         'current agents do not require an APT dependency operation'
     );
+};
+
+subtest 'daemon drift is checked before updating' => sub {
+    for my $agent (qw(codex opencode)) {
+        my $root = sandbox();
+        executable( "$root/bin", $agent, '2.0.0' );
+        my $env = { FIXTURE_DAEMON_VERSION => '1.9.0' };
+        my $run = run_updater( $root, $env, '--check', $agent );
+        is( $run->{returncode}, 0, "$agent check succeeds" );
+        like( $run->{stdout}, qr/running 1\.9\.0/, 'reports live version' );
+        unlike(
+            slurp("$root/events"),
+            qr/daemon update|service restart/,
+            'check leaves the daemon alone'
+        );
+        $run = run_updater( $root, $env, $agent );
+        is( $run->{returncode}, 0, "$agent synchronization succeeds" );
+        like(
+            slurp("$root/events"),
+            qr/daemon update|service restart/,
+            'repairs drift even with a current CLI'
+        );
+        $env->{FIXTURE_AFTER_VERSION} = '1.8.0';
+        $run = run_updater( $root, $env, $agent );
+        is( $run->{returncode}, 1, 'rejects incorrect version after repair' );
+    }
 };
 
 subtest 'dependency, network, package and final checks propagate failure' =>

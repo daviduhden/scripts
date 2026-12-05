@@ -151,10 +151,10 @@ On Windows, `update-xerj -VerifyAttestation` uses WinGet to install
 `GitHub.cli` if `gh.exe` is missing. Release attestation must succeed before
 the updater extracts the binary.
 
-`-UpdateCodexDaemon` opts in to the
-[Codex daemon lifecycle command](https://github.com/openai/codex/blob/main/codex-rs/app-server-daemon/README.md)
-when selecting managed Codex. The daemon package updates separately and
-respects `CODEX_HOME`. A running daemon may restart. `-Check` skips it.
+Selecting Codex or OpenCode automatically checks the user's daemon against the
+installed executable. Codex can pin its daemon to the local package. OpenCode
+restarts a mismatched running service. `-Check` reports without updating, and
+`-UpdateCodexDaemon` remains available for compatibility.
 
 Run history cleanup in the intended user's session. Crush data is preserved by
 default; pass `-IncludeCrushData` to remove the entire Crush data directory,
