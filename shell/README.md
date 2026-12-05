@@ -7,17 +7,19 @@ optional tools that must be installed separately.
 | File | Purpose |
 | --- | --- |
 | [aliases.bash](aliases.bash) | Defines navigation, file-operation, editor, networking, and system-information aliases, plus archive extraction and `sysupgrade-all`. It also provides opt-in approval modes for coding agents. |
+| [environment.bash](environment.bash) | Loads Linux Homebrew, prefers its OpenSSH, GnuPG and Git binaries, and sets `GPG_TTY` when standard input is a terminal. |
 | [vi-mode.bash](vi-mode.bash) | Enables vi editing in interactive Bash sessions and sets `EDITOR=vim` and `VISUAL=kak` only when they are unset. |
 
-To load both files from a checkout:
+To load the files from a checkout:
 
 ```bash
 source /path/to/scripts/shell/aliases.bash
+source /path/to/scripts/shell/environment.bash
 source /path/to/scripts/shell/vi-mode.bash
 ```
 
 Add those lines to your interactive Bash configuration if desired. On
-SecureBlue, `make install-shell` installs both files into
+SecureBlue, `make install-shell` installs the files into
 `/var/home/${SECUREBLUE_USER}/.bashrc.d` (default user: `david`). The installer
 uses `chattr` to manage immutable attributes. Override `SECUREBLUE_USER` or
 `BASH_CONF_DST_DIR` to select another destination; your Bash configuration must

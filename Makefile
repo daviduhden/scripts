@@ -21,6 +21,7 @@ MANAGE = /bin/sh scripts/manage-install.sh
 SECUREBLUE_USER ?= david
 BASH_CONF_DST_DIR ?= /var/home/${SECUREBLUE_USER}/.bashrc.d
 BASH_CONF_FILES = shell/aliases.bash \
+	shell/environment.bash \
 	shell/vi-mode.bash
 
 DEBIAN_SCRIPTS = \

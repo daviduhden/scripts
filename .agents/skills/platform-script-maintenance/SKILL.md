@@ -36,6 +36,9 @@ Do not copy a Bash script into `openbsd/` and change only the shebang. Translate
 GNU options, paths, privilege tools, and service commands. Do not add `sudo`,
 `systemctl`, `run0`, `apt`, or `/etc/systemd` to OpenBSD code.
 
+Interactive Bash environment settings belong in `shell/environment.bash`. Keep
+terminal-dependent settings independent of Homebrew availability.
+
 ## Procedure
 
 1. Classify the change: new script, behavior change, packaging change, or
