@@ -226,6 +226,9 @@ pwsh -NoProfile -File .\windows\test-format\tests\run-tests.ps1
   `tests/test_sync_website_filters.pl` exercises rsync and copy fallback paths
   when their tools are available, verifies stale-file cleanup and lock
   preservation, and never sources the full deployment scripts.
+- When testing OpenBSD certificate renewal, mock all three acme-client
+  outcomes: changed (0), failure (1), and current (2). Only a changed
+  certificate requires the additional post-renewal service restart.
 - Do not commit, push, or tag unless asked. Change `VERSION` only for an
   intentional release.
 

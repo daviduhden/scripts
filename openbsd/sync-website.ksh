@@ -634,6 +634,7 @@ sync_with_github_zip() {
 # attempt certificate renewal when acme-client is installed. An ownership
 # failure or failed restart aborts the run.
 post_update_steps() {
+	typeset acme_status=0
 	cd "$WWW_DIR" || return 1
 
 	log "Setting ownership to ${OWNER_USER}:${OWNER_GROUP}..."
@@ -656,13 +657,16 @@ post_update_steps() {
 	# a failed renewal only warns, so it does not undo a good deployment.
 	if command -v acme-client >/dev/null 2>&1; then
 		log "Running acme-client for ${WWW_HOST}..."
-		if acme-client "${WWW_HOST}"; then
+		acme-client "${WWW_HOST}" || acme_status=$?
+		case "$acme_status" in
+		0)
 			log "acme-client completed," \
 				"restarting ${SERVICE_NAME}..."
 			restart_web_service || return 1
-		else
-			warn "acme-client failed for ${WWW_HOST}"
-		fi
+			;;
+		2) log "Certificate for ${WWW_HOST} is up to date." ;;
+		*) warn "acme-client failed for ${WWW_HOST} (exit $acme_status)" ;;
+		esac
 	else
 		warn "acme-client not found; skipping certificate renewal"
 	fi
