@@ -244,7 +244,7 @@ install_debian() {
 	[[ ${FIXTURE_INSTALL_NOOP:-} != "$1" ]] || return 0
 	printf '#!/bin/sh\nprintf "%%s\\n" "%s %s"\n' "$1" "$LATEST" >"$MANAGED"
 	if [[ $1 == codex || $1 == opencode ]]; then
-		printf '#!/bin/sh\nexec "%s" "%s" "%s"\n' "$DAEMON_FIXTURE" "$LATEST" "\$@" >"$MANAGED"
+		printf '#!/bin/sh\nexec "%s" "%s" "%s"\n' "$DAEMON_FIXTURE" "$LATEST" '$@' >"$MANAGED"
 	fi
 	chmod 0755 "$MANAGED"
 }

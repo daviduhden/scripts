@@ -31,6 +31,9 @@ description: >-
    Keep Bash compatible with Ubuntu's shfmt 3.8 and current releases.
    When they disagree, use explicit zero comparisons and attach heredoc
    error handling to a standalone command.
+   For a multiline command run under another account, a quoted heredoc to
+   `sh -s --` keeps variable expansion in the target shell. Pass executable
+   paths as positional arguments across the account boundary.
 3. Keep error handling explicit. Bash scripts use `set -euo pipefail` except
    where the script is interactive by design. ksh scripts use `set -eu` and
    guard optional options.

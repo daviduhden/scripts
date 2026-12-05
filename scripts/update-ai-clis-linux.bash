@@ -1395,12 +1395,14 @@ sync_agent_daemon() {
 		else
 			# The version command probes the live socket. Read the selected
 			# package as the same user when there is no responding daemon.
-			installed=$("${account[@]}" /bin/sh -c '
-				root=${CODEX_HOME:-"$HOME/.codex"}
-				manifest=$root/packages/app-server-daemon/current/codex-package.json
-				[ -r "$manifest" ] || exit 1
-				exec "$1" -er .version "$manifest"
-			' sh "$JQ") || installed=unavailable
+			installed=$(
+				"${account[@]}" /bin/sh -s -- "$JQ" <<-'SHCODE'
+					root=${CODEX_HOME:-"$HOME/.codex"}
+					manifest=$root/packages/app-server-daemon/current/codex-package.json
+					[ -r "$manifest" ] || exit 1
+					exec "$1" -er .version "$manifest"
+				SHCODE
+			) || installed=unavailable
 			printf 'Codex daemon: running version unavailable, installed %s, CLI %s\n' "$installed" "$FINAL"
 			[[ $installed != "$FINAL" ]] || return 0
 		fi
@@ -1424,7 +1426,7 @@ sync_agent_daemon() {
 		paths=$("${command[@]}" debug paths) || return
 		directory=$(sed -n 's/^state[[:space:]][[:space:]]*//p' <<<"$paths")
 		[[ $directory == /* ]] || return 1
-		running=$("${account[@]}" "$JQ" -er --arg url "$endpoint" "select(.url == \$url) | .version | strings | select(length > 0)" "$directory/service.json") || return
+		running=$("${account[@]}" env OPENCODE_ENDPOINT="$endpoint" "$JQ" -er 'select(.url == env.OPENCODE_ENDPOINT) | .version | strings | select(length > 0)' "$directory/service.json") || return
 		printf 'OpenCode service: running %s, CLI %s\n' "$running" "$FINAL"
 		[[ $running == "$FINAL" || $CHECK == 1 ]] && return 0
 		[[ $attempt == 1 ]] || return 1
