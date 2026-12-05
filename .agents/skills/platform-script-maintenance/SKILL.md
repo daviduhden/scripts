@@ -198,6 +198,9 @@ tool is missing, report the check as skipped rather than passed.
 - Debian repository installers must bootstrap the downloader and GPG from
   the base repositories before fetching or checking a signing key. Account
   for external decompressors invoked by tar.
+  For the GnuPG repository, select the development channel with the
+  `-devel` suffix in the repository URI. Both channels use the plain Debian
+  codename in the deb822 Suites field and the same pinned package signing key.
 - Maintain jq and ripgrep once under the updater lock on Debian (APT) and
   SecureBlue (Homebrew core), including when agents are current. Verify the
   ripgrep executable as `rg` and keep check-only runs read-only.

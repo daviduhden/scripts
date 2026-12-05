@@ -19,6 +19,7 @@ users.
 | Script | Purpose |
 | --- | --- |
 | [add-gh-cli-repo.bash](add-gh-cli-repo.bash) | Adds the official GitHub CLI APT repository with a deb822 source and a fingerprint-checked keyring, then installs `gh`. |
+| [add-gnupg-repo.bash](add-gnupg-repo.bash) | Configures the official stable GnuPG repository on Debian bookworm and trixie (amd64, arm64, i386) and refreshes APT. Use `--devel` to select the development repository. Inspect package candidates with `apt-cache policy gnupg2`. |
 | [add-i2pd-repo.bash](add-i2pd-repo.bash) | Adds the Purple I2P APT repository with a fingerprint-checked keyring, installs `i2pd`, and starts its service on supported init systems. |
 | [add-lynis-repo.bash](add-lynis-repo.bash) | Adds the CISOfy APT repository with a fingerprint-checked keyring and installs Lynis. |
 | [add-tor-repo.bash](add-tor-repo.bash) | Adds the Tor Project APT repository with a fingerprint-checked keyring, installs Tor, and configures its service. |

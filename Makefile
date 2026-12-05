@@ -26,6 +26,7 @@ BASH_CONF_FILES = shell/aliases.bash \
 
 DEBIAN_SCRIPTS = \
 	debian/add-gh-cli-repo.bash \
+	debian/add-gnupg-repo.bash \
 	debian/add-i2pd-repo.bash \
 	debian/add-lynis-repo.bash \
 	debian/add-tor-repo.bash \
