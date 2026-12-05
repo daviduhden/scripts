@@ -539,7 +539,7 @@ in_array == 1 {
     # the pattern list up to the first ')'. Function definitions
     # ("name() {") are unaffected: the character before the ')' is
     # '(', which is not part of a case pattern.
-    if (line ~ /^[[:space:]]*[][A-Za-z0-9_.*?|:[:space:]-]+\)/)
+    if (line ~ /^[[:space:]]*[][A-Za-z0-9_.*?|:\/[:space:]-]+\)/)
         sub(/^[^)]*\)/, "", line)
 
     # Continuation of a command line ending with a backslash:

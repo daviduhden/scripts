@@ -284,6 +284,14 @@ if [ -n "$HOST_FAMILY" ]; then
 set -eu
 definitely-not-a-real-command-xyz --flag
 EOF
+	cat >"$T/$HOST_FAMILY/release-pattern.ksh" <<'EOF'
+#!/bin/ksh
+case "$1" in
+debian/bookworm | debian/trixie) echo supported ;;
+esac
+EOF
+	sed 's/echo supported/missing-release-handler-xyz/' \
+		"$T/$HOST_FAMILY/release-pattern.ksh" >"$T/$HOST_FAMILY/release-handler.ksh"
 	cat >"$T/$HOST_FAMILY/multiline-array.ksh" <<'EOF'
 #!/bin/ksh
 set -eu
@@ -351,6 +359,10 @@ assert_error 'debian/wrong-shebang.bash' "$out" \
 if [ -n "$HOST_FAMILY" ]; then
 	assert_error "$HOST_FAMILY/bogus-cmd.bash" "$out" \
 		"nonexistent command detected on host family"
+	assert_no_error "$HOST_FAMILY/release-pattern.ksh" "$out" \
+		"slash-separated case patterns are not commands"
+	assert_error "$HOST_FAMILY/release-handler.ksh" "$out" \
+		"the command after a slash-separated case pattern is checked"
 	assert_no_error "$HOST_FAMILY/multiline-array.ksh" "$out" \
 		"multi-line array elements are not treated as commands"
 fi
