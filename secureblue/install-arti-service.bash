@@ -1,24 +1,9 @@
 #!/bin/bash
 set -euo pipefail
 
-# SecureBlue arti.service installation helper.
-#
-# Installs Arti as a systemd *user* service for the account running this
-# script: it copies the bundled unit template, creates XDG config/data/state/
-# cache directories, fetches the upstream example configuration, and enables
-# and starts the unit with systemctl --user. No root or run0 is used, but a
-# working user systemd session is required.
-#
-# The configuration URL follows the installed Arti version (tag
-# arti-vX.Y.Z). If the version cannot be determined or the tag download
-# fails, it falls back to the main branch. The download is protected by TLS
-# but is not checked against a separate checksum or signature. An existing
-# configuration is preserved unless --replace-config is selected. Publication
-# is rolled back if the unit cannot be activated; the standalone Perl helper
-# validates the supported TOML subset.
-#
-# If socat is installed, the optional arti-socks-proxy.service bridge is
-# installed too; bridge failures are warnings and do not fail the main unit.
+# Enable Arti in the current user's systemd session. Preserve existing
+# configuration unless --replace-config is selected. Validate staged TOML
+# and roll back failed activation. A socat bridge is optional.
 #
 # See the LICENSE file at the top of the project tree for copyright
 # and license details.

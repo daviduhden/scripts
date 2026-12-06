@@ -2,36 +2,9 @@
 
 set -euo pipefail
 
-# XD Go build/install script
-# Builds and installs the latest XD from source on Debian-based systems.
-# - Requires Go to be installed
-# - Clones or updates the XD GitHub repository
-# - Builds the project using make
-# - Installs the resulting binary into /usr/bin
-# - Ensures "xd" system user/group and working directory exist
-# - Installs/upgrades official xd.service systemd unit
-#
-# Requirements: root privileges, network access, git, curl, install,
-# getent, make, and Go. useradd, groupadd, and systemctl are required
-# unless --skip-service-and-user-setup is used. Go is not installed by
-# this script.
-#
-# Side effects:
-#  - Clones or updates the source under $HOME/.local/src/XD and checks
-#    out the latest tag
-#  - Builds as the invoking non-root user, or an isolated unprivileged
-#    account for direct root runs. Installs the result into /usr/bin.
-#  - Creates the xd system user/group and /var/lib/XD
-#  - Prepares XD before stopping a running service and attempts to restore
-#    a previously active service on exit
-#  - Replaces /etc/systemd/system/xd.service, reloads systemd, enables
-#    xd, and restarts it when it was active before
-#
-# The unit file comes from the same Git checkout as the build.
-# With --skip-service-and-user-setup the build and
-# install still run, but user, unit, and systemd steps are omitted.
-# When the checkout is already at the latest tag, the build is skipped
-# and service setup still runs.
+# Build XD from its latest tagged source as an unprivileged user. The
+# default flow also configures the systemd service and restores a previously
+# active service. Use --skip-service-and-user-setup for a binary-only run.
 #
 # See the LICENSE file at the top of the project tree for copyright
 # and license details.

@@ -2,25 +2,9 @@
 
 set -euo pipefail
 
-# Lyrebird Go build/install script
-# Builds and installs the latest Lyrebird from source
-# on Debian-based systems.
-# - Requires Go to be installed
-# - Checks out the latest tagged Lyrebird source in a private build directory
-# - Builds the project using make
-# - Installs the resulting binary into /usr/local/bin
-#
-# Requirements: root privileges, network access, git, Go, and make. Go
-# is not installed by this script.
-#
-# Side effects:
-#  - Clones the repository into disposable staging as nobody
-#  - Checks out the latest tag, or uses the default branch when the
-#    repository has no tags
-#  - Builds with make and copies the binary to /usr/local/bin
-#
-# The build runs with LD_PRELOAD unset. Source authenticity relies on
-# the Git transport; there is no separate signature check.
+# Build Lyrebird as an unprivileged user with an existing Go toolchain.
+# Use the latest tag, or the default branch if no tag exists, then publish
+# the executable under /usr/local/bin.
 #
 # See the LICENSE file at the top of the project tree for copyright
 # and license details.

@@ -1,7 +1,9 @@
 #!/bin/bash
 set -euo pipefail
 
-# Install or update SimpleX servers, chat relays and WebRTC ICE services.
+# Install verified SimpleX release binaries and optionally provision SMP or
+# XFTP for public, onion or dual access. The WebRTC target instead uses APT
+# to install Coturn for later site configuration.
 # See the LICENSE file at the top of the project tree for copyright
 # and license details.
 
@@ -169,6 +171,8 @@ setup_server() {
 	candidate=$WORK/network-policy
 	policy=$dropin/simplex-network.conf
 	other_policy=$dropin/tor.conf
+	# Only Tor-only mode restricts the service to loopback. Dual mode adds
+	# the Tor dependency while keeping the public listener reachable.
 	if [[ $network == tor ]]; then
 		policy=$dropin/tor.conf
 		other_policy=$dropin/simplex-network.conf
@@ -218,6 +222,7 @@ UNIT
 			cert_host=$onion
 			hosts=$onion
 		else
+			# Advertise both addresses on the same identity, with public DNS first.
 			hosts=$public_host,$onion
 		fi
 	fi
@@ -265,6 +270,7 @@ UNIT
 		mv -Tf -- "$CONFIG_PENDING" "$fresh_ini"
 		CONFIG_PENDING=''
 	fi
+	# Publish the network policy before making the initialized config visible.
 	prepare_directory "$dropin" 0 0
 	if [[ ! -f $policy ]]; then
 		UNIT_PENDING=$(mktemp "$dropin/.network.XXXXXXXX")
@@ -293,6 +299,7 @@ UNIT
 		systemctl start "$name.service"
 	fi
 	systemctl is-active --quiet "$name.service" || error "$name did not start"
+	# Check the local listener for clearnet and the SOCKS route for onion modes.
 	for ((attempt = 0; attempt < 5; attempt++)); do
 		if [[ $network == clearnet ]]; then
 			if timeout 2s /bin/bash -s -- "$port" 2>/dev/null <<'TCP'; then
@@ -384,6 +391,8 @@ update_coturn() {
 	local dropin=$UNIT_DIR/coturn.service.d guard installed
 	guard=$dropin/90-simplex-install.conf
 	installed=$(dpkg-query -W -f='${db:Status-Status}' coturn 2>/dev/null) || installed=''
+	# The condition on this drop-in blocks startup while the file exists.
+	# Keep it across failed installs so a retry still disables the unit.
 	if [[ $installed != installed && ! -e $guard && ! -L $guard ]]; then
 		prepare_directory "$dropin" 0 0
 		UNIT_PENDING=$(mktemp "$dropin/.install.XXXXXXXX")
@@ -420,6 +429,7 @@ publish_server() {
 	case "$server" in
 	xftp) data=simplex-xftp ;;
 	chat-relay)
+		# SimpleX Chat publishes its own asset names and uses a separate unit.
 		name=simplex-chat-relay
 		unit_name=simplex-relay
 		account=relay
@@ -455,6 +465,7 @@ publish_server() {
 		[[ ${actual%% *} == "${digest#sha256:}" ]] || error "SHA-256 mismatch for $asset"
 		PENDING=$(mktemp "$BIN_DIR/.$name.XXXXXXXX")
 		install -m 0755 -- "$WORK/download" "$PENDING"
+		# Check that the verified build runs on this host before publishing it.
 		banner=$(timeout --kill-after=2s 15s runuser -u nobody -- "$PENDING" --version 2>&1) ||
 			error "$name cannot run on this host: $banner"
 		[[ $banner == *"${tag#v}"* ]] || error "$name did not report $tag"
