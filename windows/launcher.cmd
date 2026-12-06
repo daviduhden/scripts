@@ -1,8 +1,6 @@
 @echo off
-rem launcher.cmd - internal template copied by install-windows.bat.
-rem Do not run this template directly. Each installed copy is named
-rem <program>.cmd and runs perl\<program>.pl with the Perl interpreter
-rem recorded and checked at install time.
+rem Run the Perl program matching the installed launcher name with the
+rem interpreter recorded by install-windows.bat.
 rem
 rem See the LICENSE file at the top of the project tree for copyright
 rem and license details.

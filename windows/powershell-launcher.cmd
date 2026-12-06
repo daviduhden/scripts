@@ -1,6 +1,6 @@
 @echo off
 rem scripts-powershell-launcher - template used by install-windows.bat.
-rem Prefer PowerShell 7 installed under Program Files.
+rem Prefer PowerShell 7 from Program Files and fall back to Windows PowerShell.
 rem See the LICENSE file at the top of the project tree for license details.
 setlocal EnableExtensions DisableDelayedExpansion
 rem The launcher name selects the matching .ps1 file under windows.

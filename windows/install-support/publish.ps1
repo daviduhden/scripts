@@ -1,4 +1,5 @@
-# Publish the batch installer's verified staging tree.
+# Publish the batch installer's verified staging tree and roll back managed
+# files if any step fails.
 # See the LICENSE file at the top of the project tree for copyright
 # and license details.
 
