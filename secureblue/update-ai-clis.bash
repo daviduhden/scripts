@@ -1,6 +1,9 @@
 #!/bin/bash
 set -euo pipefail
 
+# Locate the shared updater in an installation or checkout, then run it
+# under the desktop account for Homebrew and user-local installs.
+
 # See the LICENSE file at the top of the project tree for copyright
 # and license details.
 

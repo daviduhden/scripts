@@ -1,4 +1,5 @@
 #!/bin/bash
+# Report the fixture daemon version before and after a simulated restart.
 # See the LICENSE file at the top of the project tree for copyright
 # and license details.
 set -eu

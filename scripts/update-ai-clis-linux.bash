@@ -1,7 +1,9 @@
 #!/bin/bash
 set -euo pipefail
 
-# Shared Debian and SecureBlue implementation of update-ai-clis.
+# Update selected AI CLIs and verify the version visible in a new session.
+# Debian installs globally. SecureBlue uses Homebrew and user-local tools.
+# Check mode compares versions without installing packages or touching daemons.
 # See the LICENSE file at the top of the project tree for copyright
 # and license details.
 
@@ -935,6 +937,8 @@ managed_path() {
 
 same_executable() { [[ -e $1 && -e $2 && $1 -ef $2 ]]; }
 
+# Establish ownership before replacing a command. Debian packages, managed
+# launchers and Homebrew installs each leave different evidence.
 can_update() {
 	local agent=$1 binary=$2 owner expected
 	case "$PLATFORM:$agent" in
@@ -1374,6 +1378,8 @@ install_agent_wrapper() (
 	fi
 )
 
+# Compare the service with the CLI version already verified by the updater.
+# On Debian the invoking user owns the daemon state, even in a root update.
 sync_agent_daemon() {
 	local agent=$1 executable=$2 state installed running="" endpoint attempt paths directory
 	local -a account=()

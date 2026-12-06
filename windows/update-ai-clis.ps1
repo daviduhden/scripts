@@ -1,6 +1,7 @@
 #!/usr/bin/env pwsh
 
-# Per-user AI CLI release updater for Windows.
+# Update selected AI CLIs in the current user's profile and verify the
+# executable a fresh shell resolves. WinGet maintains shared utilities.
 #
 # See the LICENSE file at the top of the project tree for copyright
 # and license details.

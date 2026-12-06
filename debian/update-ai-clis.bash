@@ -1,6 +1,9 @@
 #!/bin/bash
 set -euo pipefail
 
+# Locate the shared updater in an installation or checkout. Updates run as
+# root and version checks use the invoking account.
+
 # See the LICENSE file at the top of the project tree for copyright
 # and license details.
 
