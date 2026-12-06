@@ -1,11 +1,6 @@
 # shellcheck shell=bash
-# ==================================================
-# Enable vi mode in Bash
-# Loaded from ~/.bashrc.d
-# ==================================================
-# This file is sourced, not executed. Sourcing it changes the current
-# interactive shell: it enables vi key bindings, sets defaults for empty or
-# unset EDITOR and VISUAL, and exports both.
+# Source this file in interactive Bash to enable vi key bindings and export
+# editor defaults when EDITOR or VISUAL is unset or empty.
 #
 # See the LICENSE file at the top of the project tree for copyright
 # and license details.
@@ -20,7 +15,6 @@ esac
 # Make sure we are running in Bash before using Bash-only settings.
 [ -n "${BASH_VERSION-}" ] || return 0
 
-# Enable vi mode for command-line editing in this shell.
 set -o vi
 
 # Set EDITOR / VISUAL only if they are not defined yet. The := form also

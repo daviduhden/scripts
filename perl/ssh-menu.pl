@@ -1,15 +1,8 @@
 #!/usr/bin/env perl
 
-# Interactive SSH launcher using entries from ~/.ssh/known_hosts:
-#  - Exports SSH_ASKPASS/SSH_ASKPASS_REQUIRE for ksshaskpass GUI
-#  - Parses known_hosts and de-duplicates hosts (including custom ports)
-#  - Presents a numbered menu to choose a server
-#  - Prompts for an SSH username (default SSH_MENU_USER or $USER)
-#  - Remembers the last SSH username used and reuses it as default
-#  - Persists usage frequencies to sort frequently used hosts to top
-#  - Supports custom aliases via a separate alias file
-#  - Supports known_hosts entry deletion and alias management via menus
-#  - Executes ssh to the selected host (with -p for custom port)
+# Launch SSH from an interactive menu of known hosts and saved aliases.
+# Preserve explicit ports, remember the last username and rank hosts by
+# usage. The menu also supports editing aliases and removing host entries.
 #
 # See the LICENSE file at the top of the project tree for copyright
 # and license details.

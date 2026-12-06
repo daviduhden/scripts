@@ -1,13 +1,6 @@
 # shellcheck shell=bash
-# ==================================================
-# Custom aliases & functions
-# Loaded from ~/.bashrc.d
-# ==================================================
-# This file is sourced by an interactive Bash session, usually from
-# ~/.bashrc.d, and is not a standalone program. Sourcing it changes the
-# current shell: command names are replaced by aliases and two functions are
-# defined. Alias expansion normally applies only to interactive shells, so
-# scripts that call these command names still use the original binaries.
+# Source this file in interactive Bash for command aliases, archive
+# extraction and shortcuts to the platform maintenance scripts.
 #
 # See the LICENSE file at the top of the project tree for copyright
 # and license details.
