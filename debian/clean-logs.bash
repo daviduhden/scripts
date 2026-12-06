@@ -2,22 +2,9 @@
 
 set -euo pipefail
 
-# Log cleanup script
-# - Removes *.gz files under /var/log and *.old files in a bounded set of
-#   system directories (default: /var/log /var/tmp /tmp /etc).
-# - Only removes *.old files older than OLDER_THAN days (default: 7).
-# - Supports a dry-run mode via DRY_RUN=1 or --dry-run / -n.
-# - A real deletion requires --force; this prevents an accidental cron run
-#   from deleting fresh configuration backups.
-#
-# Requirements: find; root privileges for a real run (dry-run works as
-# any user).
-#
-# Deletion is immediate and does not create backups. The -xdev find
-# option keeps each search on the filesystem containing the starting
-# path, so neither scan descends into separate mounts. A failure in
-# either cleanup pass is reported and makes the script exit non-zero
-# after both passes have been attempted.
+# Delete compressed logs under /var/log and old backups under the configured
+# system directories. Each scan stays on its starting filesystem.
+# Use --dry-run to preview or --force for permanent deletion.
 #
 # See the LICENSE file at the top of the project tree for copyright
 # and license details.

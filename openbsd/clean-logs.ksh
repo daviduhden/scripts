@@ -2,12 +2,8 @@
 
 set -eu
 
-# Log cleanup script
-# - Removes *.gz files under /var/log and *.old files
-#   under / (root filesystem only).
-# - Supports a dry-run mode via DRY_RUN=1 or the
-#   --dry-run / -n option to only list files.
-# - Requires root unless the run is a dry run.
+# Delete compressed logs under /var/log and old backups on the root
+# filesystem. Use --dry-run to preview or --force for permanent deletion.
 #
 # See the LICENSE file at the top of the project tree for copyright
 # and license details.

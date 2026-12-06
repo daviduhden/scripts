@@ -11,7 +11,7 @@ and is not user-facing.
 | Script | Purpose and usage |
 | --- | --- |
 | [ai-purge-history.ksh](ai-purge-history.ksh) | Deletes Codex, Copilot, and Claude Code sessions and project-local Swival history/state; preserves configuration and credentials. Crush data is preserved unless `--include-crush-data` is given. Supports `--dry-run`/`-n` or `DRY_RUN=1`. OpenCode session cleanup requires an available CLI. |
-| [clean-logs.ksh](clean-logs.ksh) | Removes `.gz` logs under `/var/log` and `.old` files older than 7 days in a bounded set of system directories. Use `--dry-run` to preview; real deletion requires `--force`. |
+| [clean-logs.ksh](clean-logs.ksh) | Removes `.gz` logs under `/var/log` and `.old` files older than seven days under `/var/log`, `/var/tmp`, `/tmp`, and `/etc` by default. Each walk stays on its starting filesystem. Use `--dry-run` to preview, `--older-than DAYS` to change the age, and `--force` for permanent deletion. |
 | [sudo-wrapper.ksh](sudo-wrapper.ksh) | Routes `sudo` to `doas` and handles `visudo` and `sudoedit`. The install target creates matching symlinks; configure `doas` permissions separately. |
 | [sync-website.ksh](sync-website.ksh) | Synchronizes the configured website from GitHub through `gh`, Git, or a ZIP fallback, fixes permissions, and restarts its service. |
 | [sysupgrade-current.ksh](sysupgrade-current.ksh) | Upgrades to an OpenBSD snapshot and schedules post-upgrade tasks through `/upgrade.site` and `/etc/rc.firsttime`, including configuration maintenance, `dbupdate` system databases, package upgrades, Lynis auditing, and system reporting. `--skip-audit` omits the first-boot Lynis audit; `--help` shows usage. |
