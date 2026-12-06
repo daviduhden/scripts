@@ -108,37 +108,55 @@ Ubuntu 24.04 build on Debian as an unprivileged account before publishing it.
 Make sure `ca-certificates`, `curl`, `perl`, `libgmp10` and `libssl3t64`
 are installed.
 
-First-time installations create a systemd unit and service account. For
-automatic onion service setup, run:
+First-time installations create a systemd unit and service account. Choose
+one network mode to initialize the configuration and start and enable the
+selected units:
 
 ```sh
+update-simplex-servers all --setup-clearnet simplex.example.com
 update-simplex-servers all --setup-tor
+update-simplex-servers all --setup-dual simplex.example.com
 ```
 
-The flag installs missing Tor/OpenSSL tools from Debian APT. It initializes
-the selected servers with their native INI files and generated credentials,
-adds a separate onion service for each to `/etc/tor/torrc`, and enables and
-starts the selected systemd units. SMP uses TCP 5223 and XFTP uses TCP 443.
-Initialization runs in a private staging tree. The updater publishes the
-complete configuration directory after writing the systemd policy, so an
-interrupted setup can be retried with the same command. Before enabling a
-service, it verifies a SOCKS connection to its onion address through Tor on
-`127.0.0.1:9050`. Keep that listener available when using this flag. The
-probe checks onion TCP reachability without testing the SimpleX protocol.
-XFTP stores uploads in `/srv/xftp` with an initial 20 GB quota. The updater
-prints the onion hostnames but keeps creation passwords out of its output.
-The passwords are in the `[AUTH]` section of the respective INI files under
-`/etc/opt/simplex/` and `/etc/opt/simplex-xftp/`.
+- **Clearnet** publishes the supplied DNS name and checks the local TCP
+  listener. Point the DNS records to the server and allow incoming traffic
+  on the selected ports at the firewall.
+- **Tor only** adds an onion service per server to `/etc/tor/torrc`. Its
+  systemd drop-in restricts incoming and outgoing IP traffic to loopback
+  using cgroup eBPF filtering. Keep the server ports closed to external
+  traffic at the host firewall.
+- **Both networks** sets `host = public.example.com,<address>.onion` in the
+  same INI for a single server identity. The systemd drop-in adds a Tor
+  dependency and allows normal direct traffic. Configure DNS and the firewall
+  in the same way as for clearnet.
 
-The generated systemd drop-ins limit incoming and outgoing IP traffic to
-loopback on systems with cgroup eBPF filtering. Keep the ports closed at
-the host firewall if the kernel or container lacks that support. Port 443
-must be available for the XFTP listener. Existing installations with
-operator-managed units, configuration or data require manual Tor setup.
-Without the flag, use the official guides to initialize a new service.
+SMP uses TCP 5223 and XFTP uses TCP 443 in all three modes. With `all`,
+both services use the supplied public name on their respective ports. Run
+the commands for `smp` and `xftp` individually to use different names.
+Both Tor modes check onion TCP reachability through SOCKS on
+`127.0.0.1:9050`. Check public reachability from a client on another network.
+
+Setup installs missing prerequisites from Debian APT and initializes in a
+private staging tree. The updater publishes the complete INI and certificate
+directory after writing the systemd policy, so you can retry an interrupted
+setup with the same mode and hostname. Setup options are for new deployments
+and retries. Change the network mode of an existing server manually to
+preserve its identity and data.
+XFTP stores uploads in `/srv/xftp` with an initial 20 GB quota.
+The updater prints the hostnames and ports. Creation passwords are in the
+`[AUTH]` section of the INI files under `/etc/opt/simplex/` and
+`/etc/opt/simplex-xftp/`.
+
+Without a setup option, use the official guides to initialize a new service.
 Updates keep existing units, configuration and data.
-An active service is restarted and its previous binary is restored if the
-restart fails. The updater manages the server executables and units.
+An active service is restarted and its previous binary is restored if systemd
+rejects the restart. The updater manages the server executables and units.
+For manual initialization with the companion AppArmor profiles, initialize the
+live directories before loading the profiles. The shipped profiles grant
+initialization writes inside the updater's staging tree. Follow the SMP guide
+for offline CA key storage and certificate rotation. For XFTP, set
+`create_password` under `[AUTH]` to restrict uploads and keep the store log
+enabled so uploaded files survive a restart.
 [SMP guide](https://simplex.chat/docs/server.html) ·
 [XFTP guide](https://simplex.chat/docs/xftp-server.html)
 

@@ -91,6 +91,10 @@ terminal-dependent settings independent of Homebrew availability.
    for adoption of an identical untracked file.
 8. For privileged or destructive code, follow `system-change-safety` before
    writing the implementation.
+   For SimpleX SMP/XFTP, publish configuration only after the network policy
+   is in place. Keep Tor-only IP filtering separate from the Tor dependency
+   used by dual-network services. A local TCP probe establishes local
+   listening; an onion SOCKS probe establishes onion reachability.
 9. Run the validations below. Do not run the script against the host.
    For website sync changes, exercise the source filtering and stale-path
    cleanup against temporary source and destination trees, including a

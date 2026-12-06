@@ -73,6 +73,12 @@ Debian and SecureBlue install the
 Debian client configuration runs under the invoking account. The protocol
 and configuration matrix is in [docs/update-xerj.md](docs/update-xerj.md).
 
+`update-simplex-servers` stages the SMP and XFTP INI and certificates for clearnet, Tor-only,
+or dual-network deployments. In dual mode one server identity advertises
+the public DNS name first and the onion name second. Keep the legacy
+`tor.conf` loopback policy for Tor-only setups and never reuse it for dual
+mode. Repeated setup must match the installed policy and transport addresses.
+
 ## Conventions
 
 - Preserve the copyright/license header that points to `LICENSE`. Do not edit

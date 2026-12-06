@@ -47,9 +47,12 @@ Install or update official SimpleX servers on Debian 13+ (amd64, arm64).
 By default, new services remain disabled and updates restart active services.
 
 Options:
-  --setup-tor       Initialize new servers, configure Tor onion services
-                    and enable and start the selected systemd units.
-                    Installs Tor from APT if needed. Requires systemd IP filtering.
+  --setup-clearnet FQDN   Initialize SMP/XFTP with a public DNS name.
+  --setup-tor             Initialize SMP/XFTP as onion-only services.
+                          Requires systemd IP filtering.
+  --setup-dual FQDN       Initialize SMP/XFTP with public and onion addresses.
+                          Tor modes install Tor from APT if needed.
+                          All setup modes start and enable the selected units.
   --version TAG     Install a specific stable version (vX.Y.Z).
   -h, --help        Show this help message and exit.
 HELP
@@ -68,7 +71,7 @@ cleanup() {
 	if [[ -n $INIT_STAGE ]]; then rm -rf -- "$INIT_STAGE"; fi
 	if [[ -n $WORK ]]; then
 		rm -f -- "$WORK/release.json" "$WORK/download" "$WORK/tor-block" \
-			"$WORK/tor-policy" "$WORK/init.log"
+			"$WORK/network-policy" "$WORK/init.log"
 		rmdir -- "$WORK"
 	fi
 }
@@ -142,14 +145,15 @@ SOCKS
 }
 
 setup_server() {
-	local server=$1 config_dir=$2 data_dir=$3 uid=$4 gid=$5
+	local server=$1 config_dir=$2 data_dir=$3 uid=$4 gid=$5 network=$6 public_host=$7
 	local name=$1-server ini='smp-server.ini' port=5223 hostname_file onion='' password='' line
-	local dropin candidate attempt restart=0 active=0 prefix fresh_ini
+	local dropin policy other_policy candidate attempt restart=0 active=0 prefix fresh_ini
+	local cert_host=$public_host hosts=$public_host
 	local -a init=(init)
 	if [[ $server == xftp ]]; then
 		ini='file-server.ini'
 		port=443
-		init+=(--path "$XFTP_STORAGE" --quota 20gb)
+		init+=(-l --path "$XFTP_STORAGE" --quota 20gb)
 	else
 		init+=(--yes --store-log --disable-web)
 	fi
@@ -157,8 +161,13 @@ setup_server() {
 	dropin=$UNIT_DIR/$name.service.d
 	[[ ! -L $dropin ]] || error "Unexpected systemd drop-in directory: $dropin"
 	if [[ -e $dropin ]]; then prepare_directory "$dropin" 0 0; fi
-	candidate=$WORK/tor-policy
-	cat >"$candidate" <<UNIT
+	candidate=$WORK/network-policy
+	policy=$dropin/simplex-network.conf
+	other_policy=$dropin/tor.conf
+	if [[ $network == tor ]]; then
+		policy=$dropin/tor.conf
+		other_policy=$dropin/simplex-network.conf
+		cat >"$candidate" <<UNIT
 [Unit]
 Wants=$TOR_UNIT
 After=$TOR_UNIT
@@ -167,10 +176,20 @@ After=$TOR_UNIT
 IPAddressDeny=any
 IPAddressAllow=localhost
 UNIT
-	if [[ -e $dropin/tor.conf || -L $dropin/tor.conf ]]; then
-		if [[ ! -f $dropin/tor.conf || -L $dropin/tor.conf ]] ||
-			! cmp -s "$candidate" "$dropin/tor.conf"; then
-			error "Unexpected existing policy: $dropin/tor.conf"
+	else
+		{
+			printf '# Managed SimpleX setup: %s %s\n' "$network" "$public_host"
+			if [[ $network == dual ]]; then
+				printf '[Unit]\nWants=%s\nAfter=%s\n' "$TOR_UNIT" "$TOR_UNIT"
+			fi
+		} >"$candidate"
+	fi
+	if [[ -e $other_policy || -L $other_policy ]]; then
+		error "Existing network policy for $name: $other_policy"
+	fi
+	if [[ -e $policy || -L $policy ]]; then
+		if [[ ! -f $policy || -L $policy ]] || ! cmp -s "$candidate" "$policy"; then
+			error "Existing network policy for $name does not match the requested setup: $policy"
 		fi
 	else
 		if ! is_empty_directory "$config_dir" || ! is_empty_directory "$data_dir"; then
@@ -181,20 +200,29 @@ UNIT
 		fi
 	fi
 
-	# Obtain the Tor hostname before deriving the SimpleX configuration and
-	# certificate common name.
-	configure_tor "$name" "$port"
-	hostname_file=$TOR_DATA/$name/hostname
-	for ((attempt = 0; attempt < 15; attempt++)); do
-		if [[ -s $hostname_file ]] && read -r onion <"$hostname_file" &&
-			[[ $onion =~ ^[a-z2-7]{56}\.onion$ ]]; then break; fi
-		sleep 1
-	done
-	[[ $onion =~ ^[a-z2-7]{56}\.onion$ ]] || error "Tor did not create a valid hostname for $name"
+	if [[ $network != clearnet ]]; then
+		configure_tor "$name" "$port"
+		hostname_file=$TOR_DATA/$name/hostname
+		for ((attempt = 0; attempt < 15; attempt++)); do
+			if [[ -s $hostname_file ]] && read -r onion <"$hostname_file" &&
+				[[ $onion =~ ^[a-z2-7]{56}\.onion$ ]]; then break; fi
+			sleep 1
+		done
+		[[ $onion =~ ^[a-z2-7]{56}\.onion$ ]] || error "Tor did not create a valid hostname for $name"
+		if [[ $network == tor ]]; then
+			cert_host=$onion
+			hosts=$onion
+		else
+			hosts=$public_host,$onion
+		fi
+	fi
 
 	if [[ ! -f $ini ]]; then
 		if ! is_empty_directory "$config_dir" || ! is_empty_directory "$data_dir"; then
 			error "Incomplete initialization for $name, inspect $config_dir and $data_dir"
+		fi
+		if [[ $server == xftp ]]; then
+			is_empty_directory "$XFTP_STORAGE" || error 'Refusing to initialize over existing XFTP files'
 		fi
 		# The vendor initializer can clear its configured directories. Give it
 		# disposable paths beside the live config so publication is one rename.
@@ -204,7 +232,7 @@ UNIT
 		prefix=${server^^}_SERVER
 		runuser -u "$server" -- env "${prefix}_CFG_PATH=$INIT_STAGE/work/config" \
 			"${prefix}_LOG_PATH=$INIT_STAGE/work/log" \
-			"$BIN_DIR/$name" "${init[@]}" --fqdn "$onion" >"$WORK/init.log" 2>&1 ||
+			"$BIN_DIR/$name" "${init[@]}" --fqdn "$cert_host" >"$WORK/init.log" 2>&1 ||
 			error "Could not initialize $name"
 		fresh_ini=$INIT_STAGE/work/config/${ini##*/}
 		[[ -d $INIT_STAGE/work/config && ! -L $INIT_STAGE/work/config &&
@@ -214,8 +242,9 @@ UNIT
 		while IFS= read -r line || [[ -n $line ]]; do
 			line=${line//"$INIT_STAGE/work/config"/"$config_dir"}
 			line=${line//"$INIT_STAGE/work/log"/"$data_dir"}
+			if [[ $line == "host = $cert_host" ]]; then line="host = $hosts"; fi
 			case "$server:$line" in
-			'smp:port = 5223,443') line='port = 5223' ;;
+			'smp:port = 5223,443' | 'smp:port = 443,5223') line='port = 5223' ;;
 			'xftp:[AUTH]')
 				printf '%s\n' "$line"
 				line="create_password = $password"
@@ -223,6 +252,7 @@ UNIT
 			esac
 			printf '%s\n' "$line"
 		done <"$fresh_ini" >"$CONFIG_PENDING"
+		grep -Fxq "host = $hosts" "$CONFIG_PENDING" || error "Unexpected transport host in $ini"
 		grep -Fxq "port = $port" "$CONFIG_PENDING" || error "Unexpected transport port in $ini"
 		grep -Eq '^create_password = [^[:space:]]+$' "$CONFIG_PENDING" ||
 			error "Missing creation password in $ini"
@@ -231,17 +261,15 @@ UNIT
 		CONFIG_PENDING=''
 	fi
 	prepare_directory "$dropin" 0 0
-	if [[ ! -f $dropin/tor.conf ]]; then
-		UNIT_PENDING=$(mktemp "$dropin/.tor.XXXXXXXX")
+	if [[ ! -f $policy ]]; then
+		UNIT_PENDING=$(mktemp "$dropin/.network.XXXXXXXX")
 		install -m 0644 -- "$candidate" "$UNIT_PENDING"
-		ln -T -- "$UNIT_PENDING" "$dropin/tor.conf"
+		ln -T -- "$UNIT_PENDING" "$policy"
 		rm -f -- "$UNIT_PENDING"
 		UNIT_PENDING=''
 		restart=1
 	fi
 	if [[ -n $INIT_STAGE ]]; then
-		grep -Fxq "host = $onion" "$fresh_ini" ||
-			error "Initializer did not set the onion hostname for $name"
 		chmod 0750 "$INIT_STAGE/work/config"
 		# GNU mv rejects a nonempty destination, including concurrent edits.
 		mv -Tf -- "$INIT_STAGE/work/config" "$config_dir"
@@ -249,8 +277,8 @@ UNIT
 		INIT_STAGE=''
 	fi
 	if [[ ! -f $ini || -L $ini ]] ||
-		! grep -Fxq "host = $onion" "$ini" || ! grep -Fxq "port = $port" "$ini"; then
-		error "Existing configuration for $name does not match its Tor mapping"
+		! grep -Fxq "host = $hosts" "$ini" || ! grep -Fxq "port = $port" "$ini"; then
+		error "Existing configuration for $name does not match the requested addresses and port"
 	fi
 	systemctl daemon-reload
 	if systemctl is-active --quiet "$name.service"; then
@@ -261,15 +289,20 @@ UNIT
 	fi
 	systemctl is-active --quiet "$name.service" || error "$name did not start"
 	for ((attempt = 0; attempt < 5; attempt++)); do
-		if probe_onion "$onion" "$port"; then break; fi
+		if [[ $network == clearnet ]]; then
+			if timeout 2s /bin/bash -c 'exec 3<>/dev/tcp/127.0.0.1/$1' _ "$port" 2>/dev/null; then break; fi
+		elif probe_onion "$onion" "$port"; then
+			break
+		fi
 		sleep 2
 	done
 	if ((attempt == 5)); then
 		if ((active == 0)); then systemctl stop "$name.service" || warn "Could not stop $name"; fi
+		if [[ $network == clearnet ]]; then error "Could not connect to $name at 127.0.0.1:$port"; fi
 		error "Could not connect to $name at $onion:$port through Tor SOCKS on 127.0.0.1:9050"
 	fi
 	systemctl enable "$name.service"
-	log "$name enabled at $onion:$port"
+	log "$name enabled ($network), hosts: $hosts, TCP port: $port"
 }
 
 fetch() {
@@ -314,7 +347,7 @@ UNIT
 }
 
 publish_server() {
-	local server=$1 tag=$2 arch=$3 helper=$4 setup=${5:-0}
+	local server=$1 tag=$2 arch=$3 helper=$4 network=$5 public_host=$6
 	local name="$1-server" account=$1 data=simplex asset url digest actual banner
 	local binary unit uid gid active=0 same=0 mode target
 	binary=$BIN_DIR/$name
@@ -334,7 +367,7 @@ publish_server() {
 			(((8#$mode & 022) == 0)) || error "Destination is writable by others: $target"
 		fi
 	done
-	if ((setup)) && [[ -f $unit ]]; then
+	if [[ -n $network && -f $unit ]]; then
 		write_unit "$server" "$account" | cmp -s "$unit" ||
 			error "Use the existing unit to configure $name manually: $unit"
 	fi
@@ -374,7 +407,7 @@ publish_server() {
 	systemctl daemon-reload
 	if ((same)); then
 		log "$name already matches $tag"
-		if ((setup)); then setup_server "$server" "/etc/opt/$data" "/var/opt/$data" "$uid" "$gid"; fi
+		if [[ -n $network ]]; then setup_server "$server" "/etc/opt/$data" "/var/opt/$data" "$uid" "$gid" "$network" "$public_host"; fi
 		return
 	fi
 
@@ -407,12 +440,13 @@ publish_server() {
 		PREVIOUS=''
 	fi
 	log "$name $tag installed at $binary"
-	if ((setup)); then setup_server "$server" "/etc/opt/$data" "/var/opt/$data" "$uid" "$gid"; fi
+	if [[ -n $network ]]; then setup_server "$server" "/etc/opt/$data" "/var/opt/$data" "$uid" "$gid" "$network" "$public_host"; fi
 }
 
 main() {
-	local selection=${1:-} requested='' setup=0 endpoint tag arch script_dir helper command_name
-	local -a arguments=("$@") servers
+	local selection=${1:-} requested='' network='' public_host='' endpoint tag arch script_dir helper command_name
+	local label='[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?'
+	local -a arguments=("$@") servers packages=()
 	case "$selection" in
 	'' | --help | -h)
 		usage
@@ -428,7 +462,17 @@ main() {
 	shift
 	while (($#)); do
 		case "$1" in
-		--setup-tor) setup=1 ;;
+		--setup-clearnet | --setup-tor | --setup-dual)
+			[[ -z $network ]] || error 'Select only one network setup mode'
+			network=${1#--setup-}
+			if [[ $network != tor ]]; then
+				public_host=${2:-}
+				public_host=${public_host,,}
+				[[ ${#public_host} -le 253 && $public_host =~ ^($label\.)+$label$ && $public_host != *.onion ]] ||
+					error "$1 requires a public DNS hostname"
+				shift
+			fi
+			;;
 		--version)
 			if [[ -n $requested || ! ${2:-} =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
 				usage >&2
@@ -468,14 +512,20 @@ main() {
 	umask 077
 	exec 9>/run/update-simplex-servers.lock
 	flock -n 9 || error 'Another SimpleX update is running'
-	if ((setup)); then
+	if [[ $network == tor ]]; then
 		[[ -f /sys/fs/cgroup/cgroup.controllers ]] || error 'systemd IP filtering requires cgroup v2'
-		if ! command -v tor >/dev/null || ! command -v openssl >/dev/null; then
-			log 'Installing the Tor and OpenSSL prerequisites from APT'
-			apt-get install --no-remove --no-upgrade tor openssl
+	fi
+	if [[ -n $network ]]; then
+		if ! command -v openssl >/dev/null; then packages+=(openssl); fi
+		if [[ $network != clearnet ]] && ! command -v tor >/dev/null; then packages+=(tor); fi
+		if ((${#packages[@]})); then
+			log "Installing prerequisites from APT: ${packages[*]}"
+			apt-get install --no-remove --no-upgrade "${packages[@]}"
 		fi
-		require_cmd tor
 		require_cmd openssl
+	fi
+	if [[ $network == tor || $network == dual ]]; then
+		require_cmd tor
 		[[ -f $TOR_CONFIG && ! -L $TOR_CONFIG && $(stat -c %u -- "$TOR_CONFIG") == 0 ]] ||
 			error "Expected a regular root-owned Tor configuration at $TOR_CONFIG"
 		[[ -r /usr/share/tor/tor-service-defaults-torrc ]] || error 'Install the Debian tor package first'
@@ -496,7 +546,7 @@ main() {
 	tag=$(perl "$helper" json-tag <"$WORK/release.json") || error 'Invalid release metadata'
 	[[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && (-z $requested || $tag == "$requested") ]] ||
 		error 'Expected a stable SimpleX release tag'
-	for server in "${servers[@]}"; do publish_server "$server" "$tag" "$arch" "$helper" "$setup"; done
+	for server in "${servers[@]}"; do publish_server "$server" "$tag" "$arch" "$helper" "$network" "$public_host"; done
 }
 
 main "$@"
