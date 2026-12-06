@@ -1,5 +1,6 @@
 #!/usr/bin/env perl
-# User-level MCP configuration helper for the POSIX xerj updaters.
+# Register the managed xerj stdio server in user configuration. Update an
+# existing entry only when its executable and arguments identify it as managed.
 # See the LICENSE file at the top of the project tree for copyright
 # and license details.
 

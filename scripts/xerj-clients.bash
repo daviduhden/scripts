@@ -1,5 +1,6 @@
 #!/bin/bash
-# Shared user-side MCP registration for the POSIX xerj installers.
+# Discover installed clients for the POSIX xerj updaters and register the
+# managed executable as a stdio MCP server under the invoking account.
 # See the LICENSE file at the top of the project tree for copyright
 # and license details.
 

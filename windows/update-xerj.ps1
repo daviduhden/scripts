@@ -1,9 +1,8 @@
 #!/usr/bin/env pwsh
 
-# xerj installer and updater for Windows.
-# - Installs a checksum-verified release for the current user without admin.
-# - Configures stdio MCP for selected or detected clients.
-# - Does not change PATH or profiles, or start the engine.
+# Install a checksum-verified xerj release in the current user's profile.
+# Register the executable as a stdio MCP server for selected clients.
+# The user starts the engine separately.
 #
 # See the LICENSE file at the top of the project tree for copyright
 # and license details.

@@ -1,5 +1,7 @@
 #!/bin/bash
-# Install or update the official xerj Debian package.
+# Install verified xerj release assets through APT, using a local package
+# of the official static binary when the native build needs newer glibc.
+# Configure selected stdio MCP clients under the invoking user's account.
 #
 # See the LICENSE file at the top of the project tree for copyright
 # and license details.
@@ -194,6 +196,8 @@ native_package_compatible() {
 	dpkg --compare-versions "$installed" ge "$floor"
 }
 
+# Wrap the verified musl executable in a local package so APT still tracks
+# the same package name and version on hosts with older glibc.
 build_musl_package() {
 	local package=$1 tag=$2 arch=$3 target=$4 version=$5 helper=$6
 	local root="$STAGE/package"
