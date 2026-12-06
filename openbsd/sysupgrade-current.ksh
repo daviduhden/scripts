@@ -2,17 +2,9 @@
 
 set -eu
 
-# OpenBSD sysupgrade-current script
-# Upgrade to snapshot (-current) and schedule post-upgrade actions
-# to run on first boot via rc.firsttime(8).
-#
-# Notes:
-# - The generated /etc/rc.firsttime prefers ksh93 and falls back
-#   to the base ksh; the main script itself runs under /bin/ksh.
-# - Post-upgrade tasks (sysmerge/dbupdate/pkg_add/lynis/info dump)
-#   are wired through /upgrade.site -> /etc/rc.firsttime.
-# - Lynis is executed via ksh/ksh93 to match shell expectations.
-# - --skip-audit suppresses the first-boot Lynis audit for this upgrade.
+# Upgrade to an OpenBSD snapshot and schedule package, database and audit
+# maintenance for first boot via /upgrade.site and /etc/rc.firsttime.
+# Use --skip-audit to omit the Lynis phase for that boot.
 #
 # See the LICENSE file at the top of the project tree for copyright
 # and license details.

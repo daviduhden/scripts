@@ -81,8 +81,10 @@ behavior](../docs/update-ai-clis.md).
 For Swival, Homebrew provides `uv`, which manages a separate Python 3.14
 runtime and the Swival tool from PyPI.
 
-System maintenance stores its audit and information reports in the private
-root-owned directory `/var/log/scripts-sysupgrade`.
+`sysupgrade` requires the non-root account for per-user maintenance. Set
+`SYSUPGRADE_USER` or pass `--user USERNAME`. The script stores audit and
+information reports in the private root-owned directory
+`/var/log/scripts-sysupgrade`.
 
 ## xerj
 

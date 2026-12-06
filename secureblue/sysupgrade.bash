@@ -1,32 +1,11 @@
 #!/bin/bash
 set -euo pipefail
 
-# SecureBlue maintenance script.
-#
-# Performs a non-interactive maintenance run on an rpm-ostree-based SecureBlue
-# system. It is intended to be safe for cron or a systemd timer, so it never
-# prompts (commands receive -y or equivalent) and never reboots. A new system
-# image becomes active only after the operator reboots; firmware updates may
-# also be staged until reboot depending on the device.
-#
-# Phases:
-#   1. System image (rpm-ostree upgrade and cleanup)
-#   2. Firmware (fwupdmgr)
-#   3. Homebrew packages (through SecureBlue's brew-proxy)
-#   4. Flatpak runtimes/applications (system and per-user)
-#   5. Storage maintenance (btrfs scrub/balance/defrag, ext4 e4defrag)
-#   6. Optional Lynis audit and SecureBlue diagnostic collection
-#
-# The first five phases are mandatory: any failure is recorded and produces a
-# nonzero final status after the remaining phases have run. The optional phases
-# only warn. Filesystem maintenance can be long and I/O-heavy, especially
-# balance and defragmentation.
-#
-# Run as root, or as a normal user when run0 is available; the script re-execs
-# itself through run0. SYSUPGRADE_USER (or --user) must name the non-root
-# account that owns the Homebrew and Flatpak user installations; it is required
-# because there is no reliable auto-detection. Diagnostic logs are written under
-# /tmp with mode 0600 and are not uploaded by this script.
+# Maintain the SecureBlue image, firmware, Homebrew, Flatpak and storage
+# without prompting or rebooting. Supply the desktop account with --user
+# or SYSUPGRADE_USER for per-user updates.
+# Mandatory failures affect the final status after all phases have run.
+# Optional diagnostics stay under /var/log/scripts-sysupgrade.
 #
 # See the LICENSE file at the top of the project tree for copyright
 # and license details.
@@ -808,8 +787,7 @@ maintain_filesystems() {
 	((phase_failed == 0))
 }
 
-# Lynis output is teed to a timestamped /tmp log that is made private after
-# creation. The log is local only; this script does not upload it.
+# Keep Lynis output in a private local log while showing progress.
 run_security_audit() {
 	local audit_log
 

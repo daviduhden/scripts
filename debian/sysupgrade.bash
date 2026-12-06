@@ -2,27 +2,11 @@
 
 set -euo pipefail
 
-# Automated apt maintenance script
-# - Updates package lists
-# - Runs full-upgrade with non-interactive config file handling
-# - Runs autoremove and clean
-# - Reloads systemd and restarts services (if needrestart is available)
-# - Collects system information under /tmp and prunes old reports
-#
-# Requirements: root privileges; apt, apt-cache, date, find, chmod, and
-# mktemp. lynis, systemcheck, and needrestart are optional and are
-# used only when installed.
-#
-# Usage: sysupgrade.bash [--skip-audit]. The script does not reboot the
-# system.
-#
-# Phases are classified as mandatory (update, full-upgrade, cleanup) or
-# optional (service restarts, security audit, system information).
-# Mandatory failures are recorded and reported in a final summary; the
-# script exits non-zero after all phases have run. Audit and report
-# files are written under /tmp with mode 0600 and pruned after seven
-# days. The APT configuration keeps locally modified configuration
-# files (--force-confold) and assumes yes for prompts.
+# Run unattended APT maintenance while keeping locally modified config.
+# Report mandatory failures after all phases have run. Optional audits and
+# system reports use /var/log/scripts-sysupgrade, with seven-day retention.
+# Use --skip-audit to omit the security audit. The script leaves rebooting
+# to the administrator.
 #
 # See the LICENSE file at the top of the project tree for copyright
 # and license details.
@@ -464,11 +448,9 @@ run_systemcheck_audit() {
 		systemcheck --cli
 }
 
-# Collect a system report and tee it to /tmp. Despite the historical
-# function name, nothing is uploaded. Commands that can legitimately
-# fail (for example apt list in a container or journalctl without a
-# previous boot) are guarded so the rest of the report is still
-# produced. Files older than seven days are pruned.
+# Write the system report to the private log directory. Continue gathering
+# data when individual probes are unavailable, such as a previous boot's
+# journal. Prune reports older than seven days.
 collect_system_info_and_upload() {
 	local info_ts info_log
 	local rc=0

@@ -95,8 +95,12 @@ For example, the ZIP fallback in website synchronization needs `unzip`,
 and xerj release attestation needs `gh`. These dependencies are requested
 only when the corresponding operation runs.
 
-System maintenance stores its reports in the private root-owned directory
-`/var/log/scripts-sysupgrade`. Process summaries use executable names.
+`sysupgrade` keeps locally modified APT configuration files and reports
+failures in mandatory phases after all phases have run. It stores audit
+and system reports in the private root-owned directory
+`/var/log/scripts-sysupgrade` and prunes reports older than seven days.
+Use `--skip-audit` to omit the Lynis and systemcheck phase while keeping
+the system information report. Process summaries use executable names.
 
 ### SimpleX SMP and XFTP
 
