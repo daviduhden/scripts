@@ -44,6 +44,9 @@ description: >-
    ShellCheck directives and Perl tool annotations must retain their scope.
    Compare before/after shell parses in addition to checking formatting when
    the placement of a new comment is ambiguous.
+   Explain contracts callers rely on, such as a helper reserving stdout for a
+   path, and the ordering that makes privileged publication or retries safe.
+   Describe the scope of a readiness probe precisely.
 
 ### Shell-specific checks
 

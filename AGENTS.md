@@ -88,6 +88,13 @@ Keep the guard retryable across an interrupted package installation.
 
 ## Conventions
 
+- Open scripts with a short statement of purpose and their main effect or
+  constraint. In the body, use comments for decisions, data boundaries and
+  ordering that readers cannot infer from the next line. Let complexity
+  determine the detail. Keep caller contracts, test isolation and safety
+  guarantees explicit, and keep long usage guides in platform documentation.
+  When shortening a header, check the user-facing options, default paths,
+  and operational effects against the implementation and the platform guide.
 - Preserve the copyright/license header that points to `LICENSE`. Do not edit
   `LICENSE` or copyright notices unless the task explicitly requires it.
 - Shell scripts use tabs and `shfmt -s` style. Perl uses 4-space indentation
