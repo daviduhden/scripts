@@ -64,7 +64,7 @@ while parsing untrusted Makefiles. `perl -c` loads modules and executes compile-
 sources must also be trusted.
 
 Windows batch/PowerShell checks run natively. The manual Platform Validation
-workflow (`workflow_dispatch`) runs safe checks and regressions on Ubuntu 24.04,
+workflow (`workflow_dispatch`) runs safe checks and regressions on `ubuntu-latest`,
 Debian 13 in a container, Windows Server 2025 (`windows-2025`), and an
 OpenBSD 8.0 VM. Use `workflow_dispatch` as the sole trigger for every
 workflow under `.github/workflows/`. Keep administrative operations
@@ -202,7 +202,7 @@ Current platform CI pins:
 | `PSScriptAnalyzer` | `1.25.0` | Latest stable release |
 | OpenBSD VM | `8.0` | Current stable release |
 | Windows runner | `windows-2025` | Windows Server 2025 |
-| Platform Linux runner | `ubuntu-24.04` | Ubuntu 24.04 |
+| Platform Linux runner | `ubuntu-latest` | GitHub-hosted Ubuntu |
 | Agent-knowledge runner | `ubuntu-latest` | Needs only Git and Perl |
 
 Before changing a pin, read the upstream release notes or changelog, confirm the

@@ -107,6 +107,10 @@ terminal-dependent settings independent of Homebrew availability.
 
 ## Validations
 
+Python platform validation installs the Ruff version pinned in
+`.github/workflows/platform-validation.yml`. Use that version when reproducing
+its lint and formatting results locally.
+
 Static, read-only:
 
 ```sh
