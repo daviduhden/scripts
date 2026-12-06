@@ -2,30 +2,9 @@
 
 set -euo pipefail
 
-# Debian enable Tor transport for APT repositories script
-# Enable tor+https/tor+http transports for all APT repositories
-# on Debian-based systems.
-# Converts existing sources.list and *.list/.sources entries
-# to use tor+https (or tor+http for plain HTTP),
-# ensuring apt-transport-tor and tor are installed first.
-# Backups are stored under
-# /etc/apt/tor-transport-backup-<timestamp>.
-#
-# Requirements: root privileges, dpkg, awk, cp, date, install, and ps.
-# Network access is needed to install apt-transport-tor and tor.
-#
-# Side effects:
-#  - Installs/updates apt-transport-tor and tor
-#  - Copies sources.list and sources.list.d into a timestamped backup
-#  - Rewrites deb/deb-src lines and deb822 URIs fields to use
-#    tor+https:// or tor+http://
-#  - Enables and starts tor through the detected service manager
-#
-# The rewrite applies to all APT sources, including third-party
-# repositories, and is not rolled back automatically; use the backup
-# directory to restore the previous files. The script does not run
-# apt update after conversion. A service-manager failure makes the
-# script exit non-zero after the sources have already been rewritten.
+# Install the Tor transport and convert HTTP and HTTPS APT sources,
+# including third-party entries. Back up sources before rewriting them.
+# A later service failure leaves the rewritten sources in place.
 #
 # See the LICENSE file at the top of the project tree for copyright
 # and license details.

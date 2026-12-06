@@ -2,39 +2,9 @@
 
 set -euo pipefail
 
-# Debian add Purple I2P APT repository script
-# This script adds the Purple I2P APT repository,
-# installs i2pd automatically and enables/starts the service
-# on systemd, SysV-init, OpenRC, runit, sinit (via SysV scripts),
-# s6 (manual instructions) and GNU Shepherd.
-#
-# It is intended for Debian-based distributions
-# (Debian/Devuan and derivatives).
-# It supports only amd64, i386, arm64 and armhf
-# architectures (as per repository).
-#
-# Requirements: root privileges, network access, and base distribution tools.
-# APT supplies missing download and key verification tools before repository setup.
-#
-# Side effects:
-#  - Writes /usr/share/keyrings/purplei2p.gpg
-#  - Writes /etc/apt/sources.list.d/purplei2p.sources
-#  - Removes the legacy /etc/apt/sources.list.d/purplei2p.list
-#  - Runs apt update and installs i2pd
-#  - Enables and starts i2pd through the detected service manager
-#
-# The source file contains a second, disabled deb-src stanza. The
-# keyring and source files are overwritten without a backup. Service
-# setup covers several init systems; on s6 it only prints instructions.
-# If a detected manager's commands fail, the script exits non-zero
-# after i2pd has been installed.
-#
-# Supported (based on current published repos):
-#   Debian/Raspbian: bookworm, trixie, sid
-#   Ubuntu: jammy, noble
-#   Devuan:
-#     - daedalus  -> Debian bookworm
-#     - excalibur -> Debian trixie
+# Install i2pd from the Purple I2P APT repository and configure its service.
+# Replace the managed source and keyring without backups. Start the service
+# through the detected init system, or print manual instructions for s6.
 #
 # See the LICENSE file at the top of the project tree for copyright
 # and license details.

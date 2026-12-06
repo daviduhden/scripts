@@ -2,22 +2,9 @@
 
 set -euo pipefail
 
-# Debian add GitHub CLI APT repository script
-# Add the official GitHub CLI APT repository
-# and install gh using a deb822 source with the key in
-# /etc/apt/keyrings. Supports Debian/Devuan (bookworm or newer)
-# and Ubuntu (jammy or newer).
-#
-# Requirements: root privileges, network access, and base distribution tools.
-# APT supplies missing download and key verification tools before repository setup.
-#
-# Side effects:
-#  - Writes /etc/apt/keyrings/githubcli-archive-keyring.gpg
-#  - Writes /etc/apt/sources.list.d/github-cli.sources
-#  - Removes the legacy /etc/apt/sources.list.d/github-cli.list
-#  - Runs apt update and installs gh
-#
-# An existing keyring or source file is overwritten without a backup.
+# Configure the official GitHub CLI APT repository and install gh.
+# Replace the managed deb822 source and keyring without backups, then remove
+# the legacy github-cli.list so APT sees only one definition.
 #
 # See the LICENSE file at the top of the project tree for copyright
 # and license details.

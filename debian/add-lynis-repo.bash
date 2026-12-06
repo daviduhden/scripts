@@ -2,23 +2,9 @@
 
 set -euo pipefail
 
-# Debian add Lynis APT repository script
-# Add the official Lynis (CISOfy) APT repository
-# and install lynis using a deb822 source with the key in
-# /etc/apt/keyrings. Supports Debian/Devuan (bookworm or newer),
-# Ubuntu (jammy or newer) and other Debian/Ubuntu-based systems
-# with apt.
-#
-# Requirements: root privileges, network access, and base distribution tools.
-# APT supplies missing download and key verification tools before repository setup.
-#
-# Side effects:
-#  - Writes /etc/apt/keyrings/cisofy-lynis-archive-keyring.gpg
-#  - Writes /etc/apt/sources.list.d/cisofy-lynis.sources
-#  - Removes the legacy /etc/apt/sources.list.d/cisofy-lynis.list
-#  - Runs apt update and installs lynis
-#
-# An existing keyring or source file is overwritten without a backup.
+# Configure the official CISOfy APT repository and install Lynis.
+# Bootstrap the tools used to download and check its key before publishing
+# the repository source.
 #
 # See the LICENSE file at the top of the project tree for copyright
 # and license details.

@@ -2,39 +2,10 @@
 
 set -euo pipefail
 
-# Debian add Tor APT repository script
-# This script adds the Tor Project APT repository,
-# installs tor automatically and enables/starts the service
-# on systemd, SysV-init, OpenRC, runit, sinit (via SysV scripts),
-# s6 (manual instructions) and GNU Shepherd.
-#
-# It is intended for Debian-based distributions (Debian/Devuan) only.
-# It supports only amd64 and arm64 architectures (as per repository).
-#
-# Requirements: root privileges, network access, and base distribution tools.
-# APT supplies missing download and key verification tools before repository setup.
-# The onion repository is the default when the interactive prompt has no input.
-#
-# Side effects:
-#  - Writes /usr/share/keyrings/deb.torproject.org-keyring.gpg
-#  - Writes /etc/apt/sources.list.d/tor.sources
-#  - Removes the legacy /etc/apt/sources.list.d/tor.list
-#  - Runs apt update and installs tor, torsocks, obfs4proxy, and
-#    deb.torproject.org-keyring
-#  - Enables and starts tor through the detected service manager
-#
-# The source file also contains a disabled nightly stanza. Existing
-# key and source files are overwritten without a backup. Service setup
-# covers several init systems; on s6 it only prints instructions. If a
-# detected manager's commands fail, the script exits non-zero after Tor
-# has been installed.
-#
-# Supported (based on current published repositories):
-#   Debian: bookworm, trixie
-#   Ubuntu: jammy, noble
-#   Devuan:
-#     - daedalus  -> Debian bookworm
-#     - excalibur -> Debian trixie
+# Install Tor packages from the Tor Project APT repository. The source
+# defaults to onion access when the transport prompt receives no input.
+# Replace the managed source and keyring without backups. Start the service
+# through the detected init system, or print manual instructions for s6.
 #
 # See the LICENSE file at the top of the project tree for copyright
 # and license details.
