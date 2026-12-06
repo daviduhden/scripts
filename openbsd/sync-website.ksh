@@ -8,15 +8,11 @@ if (set -o pipefail) >/dev/null 2>&1; then
 	set -o pipefail
 fi
 
-# OpenBSD website synchronization script
-# Synchronizes a deployed website directory with a GitHub repository:
-#  - Prefers GitHub CLI (gh repo sync) if available
-#  - Falls back to plain git fetch/reset if needed
-#  - Falls back to downloading a GitHub ZIP if git-based methods fail
-#  - Applies safe file permissions and restarts
-#    the configured web service
-#  - Uses a simple lock directory to avoid concurrent
-#    runs (safe for cron)
+# Deploy the public tree of the configured GitHub repository. Stage the
+# checkout or ZIP outside the document root and filter repository-only
+# files before publication. A sibling lock serializes deployments.
+# The optional atomic mode switches a preconfigured document-root symlink
+# and can restore it if post-publication steps fail.
 #
 # See the LICENSE file at the top of the project tree for copyright
 # and license details.

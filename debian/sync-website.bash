@@ -2,35 +2,11 @@
 
 set -euo pipefail
 
-# Debian website synchronization script
-# Synchronizes a deployed website directory with a GitHub repository:
-#  - Prefers GitHub CLI (gh repo clone) if available
-#  - Falls back to a plain git clone if needed
-#  - Falls back to downloading a GitHub ZIP if git-based methods fail
-#  - Applies safe file permissions and restarts
-#    the configured web service
-#  - Uses a simple lock directory to avoid
-#    concurrent runs (safe for cron)
-#
-# Requirements: root privileges, an existing destination directory,
-# and at least one working sync path. gh is preferred, then a plain git
-# clone, then a direct ZIP download. curl or wget, unzip, find, and a
-# running systemd service are needed for the fallback and post-update
-# steps.
-#
-# Side effects:
-#  - Replaces the contents of /var/www/daviduhden-website, except the
-#    lock directory, with the repository branch contents
-#  - Filters repository documentation, VCS metadata, agent instructions,
-#    development configuration, tests, and caches from the public destination
-#  - Sets ownership to www-data:www-data and modes 755/644
-#  - Restarts apache2 and, when certbot is installed, attempts
-#    certificate renewal
-#
-# The branch is fixed to main and the service to apache2; the GitHub
-# account, host, and repository slug can be overridden with GH_USER,
-# GH_HOST, and REPO_SLUG. Both Git methods use the non-root GH_USER
-# (default admin). The ZIP fallback uses a private deployment stage.
+# Deploy the public tree of the configured GitHub repository. Stage the
+# checkout or ZIP outside the document root and filter repository-only
+# files before publication. A sibling lock serializes deployments.
+# The optional atomic mode switches a preconfigured document-root symlink
+# and can restore it if post-publication steps fail.
 #
 # See the LICENSE file at the top of the project tree for copyright
 # and license details.
