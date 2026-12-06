@@ -1,17 +1,18 @@
 #!/bin/bash
 set -euo pipefail
 
-# Install or update the official SimpleX SMP and XFTP server binaries.
+# Install or update SimpleX servers and chat relays.
 # See the LICENSE file at the top of the project tree for copyright
 # and license details.
 
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C
 readonly REPO=https://github.com/simplex-chat/simplexmq
-readonly API=https://api.github.com/repos/simplex-chat/simplexmq/releases
+readonly CHAT_REPO=https://github.com/simplex-chat/simplex-chat
 readonly BIN_DIR=/usr/local/bin UNIT_DIR=/etc/systemd/system
 readonly TOR_CONFIG=/etc/tor/torrc TOR_DATA=/var/lib/tor
 readonly TOR_UNIT=tor@default.service
 readonly XFTP_STORAGE=/srv/xftp
+readonly RELAY_DATA=/var/opt/simplex-relay
 WORK=''
 PENDING=''
 UNIT_PENDING=''
@@ -41,10 +42,12 @@ require_cmd() {
 
 usage() {
 	cat <<'HELP'
-Usage: update-simplex-servers {smp|xftp|all} [OPTIONS]
+Usage: update-simplex-servers {smp|xftp|all|chat-relay} [OPTIONS]
 
-Install or update official SimpleX servers on Debian 13+ (amd64, arm64).
-By default, new services remain disabled and updates restart active services.
+Install or update SimpleX services on Debian 13+ (amd64, arm64).
+  all               Install or update SMP and XFTP.
+  chat-relay        Install the SimpleX Chat CLI as simplex-relay.service.
+New services remain disabled until configured and enabled.
 
 Options:
   --setup-clearnet FQDN   Initialize SMP/XFTP with a public DNS name.
@@ -53,7 +56,7 @@ Options:
   --setup-dual FQDN       Initialize SMP/XFTP with public and onion addresses.
                           Tor modes install Tor from APT if needed.
                           All setup modes start and enable the selected units.
-  --version TAG     Install a specific stable version (vX.Y.Z).
+  --version TAG     Select a stable vX.Y.Z release for SMP/XFTP or chat-relay.
   -h, --help        Show this help message and exit.
 HELP
 }
@@ -322,7 +325,32 @@ prepare_directory() {
 }
 
 write_unit() {
-	local server=$1 account=$2
+	local server=$1 account=$2 name=$3
+	if [[ $server == chat-relay ]]; then
+		cat <<UNIT
+[Unit]
+Description=SimpleX Chat relay
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=exec
+User=$account
+Group=$account
+WorkingDirectory=$RELAY_DATA
+Environment=HOME=$RELAY_DATA
+ExecStart=$BIN_DIR/$name --relay --headless --user-display-name "SimpleX Relay" -d $RELAY_DATA/relay --temp-folder $RELAY_DATA
+StandardInput=null
+UMask=0077
+Restart=on-failure
+RestartSec=10s
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+		return
+	fi
 	cat <<UNIT
 [Unit]
 Description=SimpleX ${server^^} server
@@ -332,7 +360,7 @@ After=network.target
 Type=simple
 User=$account
 Group=$account
-ExecStart=$BIN_DIR/$server-server start +RTS -N -RTS
+ExecStart=$BIN_DIR/$name start +RTS -N -RTS
 KillSignal=SIGINT
 TimeoutStopSec=infinity
 Restart=on-failure
@@ -347,15 +375,23 @@ UNIT
 }
 
 publish_server() {
-	local server=$1 tag=$2 arch=$3 helper=$4 network=$5 public_host=$6
-	local name="$1-server" account=$1 data=simplex asset url digest actual banner
-	local binary unit uid gid active=0 same=0 mode target
-	binary=$BIN_DIR/$name
-	unit=$UNIT_DIR/$name.service
-	if [[ $server == xftp ]]; then data=simplex-xftp; fi
-
+	local server=$1 tag=$2 arch=$3 helper=$4 repo=$5 network=$6 public_host=$7
+	local name="$1-server" unit_name="$1-server" account=$1 data=simplex asset url digest actual banner
+	local binary unit uid gid active=0 same=0 mode target options
 	asset="$name-ubuntu-24_04-$arch"
-	url="$REPO/releases/download/$tag/$asset"
+	case "$server" in
+	xftp) data=simplex-xftp ;;
+	chat-relay)
+		name=simplex-chat-relay
+		unit_name=simplex-relay
+		account=relay
+		asset="simplex-chat-ubuntu-24_04-${arch/x86-64/x86_64}"
+		;;
+	esac
+	binary=$BIN_DIR/$name
+	unit=$UNIT_DIR/$unit_name.service
+
+	url="$repo/releases/download/$tag/$asset"
 	digest=$(perl "$helper" json-asset-digest "$url" <"$WORK/release.json") ||
 		error "Release has no verified asset for $asset"
 	[[ $digest =~ ^sha256:[0-9a-f]{64}$ ]] || error "Missing SHA-256 for $asset"
@@ -368,7 +404,7 @@ publish_server() {
 		fi
 	done
 	if [[ -n $network && -f $unit ]]; then
-		write_unit "$server" "$account" | cmp -s "$unit" ||
+		write_unit "$server" "$account" "$name" | cmp -s "$unit" ||
 			error "Use the existing unit to configure $name manually: $unit"
 	fi
 	if [[ -f $binary ]]; then
@@ -384,6 +420,12 @@ publish_server() {
 		banner=$(timeout --kill-after=2s 15s runuser -u nobody -- "$PENDING" --version 2>&1) ||
 			error "$name cannot run on this host: $banner"
 		[[ $banner == *"${tag#v}"* ]] || error "$name did not report $tag"
+		if [[ $server == chat-relay ]]; then
+			options=$(timeout --kill-after=2s 15s runuser -u nobody -- "$PENDING" --help) ||
+				error 'Could not verify relay options'
+			[[ $options == *--relay* && $options == *--headless* ]] ||
+				error "$tag does not support headless chat relays"
+		fi
 	fi
 	if ! id "$account" >/dev/null 2>&1; then
 		useradd --system --user-group --no-create-home --shell /usr/sbin/nologin "$account"
@@ -392,13 +434,17 @@ publish_server() {
 	gid=$(id -g "$account")
 	[[ $uid != 0 && $gid != 0 && $(id -gn "$account") == "$account" ]] ||
 		error "Unexpected service account or group: $account"
-	prepare_directory "/etc/opt/$data" "$uid" "$gid"
-	prepare_directory "/var/opt/$data" "$uid" "$gid"
-	if [[ $server == xftp ]]; then prepare_directory "$XFTP_STORAGE" "$uid" "$gid"; fi
+	if [[ $server == chat-relay ]]; then
+		prepare_directory "$RELAY_DATA" "$uid" "$gid"
+	else
+		prepare_directory "/etc/opt/$data" "$uid" "$gid"
+		prepare_directory "/var/opt/$data" "$uid" "$gid"
+		if [[ $server == xftp ]]; then prepare_directory "$XFTP_STORAGE" "$uid" "$gid"; fi
+	fi
 
 	if [[ ! -f $unit ]]; then
 		UNIT_PENDING=$(mktemp "$UNIT_DIR/.$name.XXXXXXXX")
-		write_unit "$server" "$account" >"$UNIT_PENDING"
+		write_unit "$server" "$account" "$name" >"$UNIT_PENDING"
 		chmod 0644 "$UNIT_PENDING"
 		ln -T -- "$UNIT_PENDING" "$unit"
 		rm -f -- "$UNIT_PENDING"
@@ -411,7 +457,7 @@ publish_server() {
 		return
 	fi
 
-	if systemctl is-active --quiet "$name.service"; then
+	if systemctl is-active --quiet "$unit_name.service"; then
 		active=1
 		[[ -f $binary ]] || error "Active $name has no managed binary at $binary"
 	fi
@@ -424,14 +470,14 @@ publish_server() {
 	ACTIVATING=1
 	mv -Tf -- "$PENDING" "$binary"
 	PENDING=''
-	if ((active)) && ! systemctl restart "$name.service"; then
+	if ((active)) && ! systemctl restart "$unit_name.service"; then
 		if ! mv -Tf -- "$PREVIOUS" "$binary"; then
 			log "Recovery binary retained at $PREVIOUS"
 			PREVIOUS=''
 			error "Could not restore $name"
 		fi
 		PREVIOUS=''
-		systemctl restart "$name.service" || error "Previous binary restored, but $name failed to restart"
+		systemctl restart "$unit_name.service" || error "Previous binary restored, but $name failed to restart"
 		error "Update failed; previous $name binary restored"
 	fi
 	ACTIVATING=0
@@ -444,15 +490,15 @@ publish_server() {
 }
 
 main() {
-	local selection=${1:-} requested='' network='' public_host='' endpoint tag arch script_dir helper command_name
-	local label='[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?'
+	local selection=${1:-} requested='' network='' public_host='' endpoint tag arch script_dir helper command_name server
+	local repo=$REPO label='[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?'
 	local -a arguments=("$@") servers packages=()
 	case "$selection" in
 	'' | --help | -h)
 		usage
 		return
 		;;
-	smp | xftp) servers=("$selection") ;;
+	smp | xftp | chat-relay) servers=("$selection") ;;
 	all) servers=(smp xftp) ;;
 	*)
 		usage >&2
@@ -492,6 +538,9 @@ main() {
 		esac
 		shift
 	done
+	if [[ -n $network && $selection == chat-relay ]]; then
+		error 'Network setup options apply to SMP and XFTP only'
+	fi
 
 	# shellcheck disable=SC1091 # System-provided distribution metadata.
 	source /etc/os-release
@@ -506,12 +555,15 @@ main() {
 	if ((EUID != 0)); then
 		exec /usr/bin/sudo -- /bin/bash "$(readlink -f -- "${BASH_SOURCE[0]}")" "${arguments[@]}"
 	fi
-	for command_name in curl perl sha256sum systemctl useradd runuser timeout flock; do
-		require_cmd "$command_name"
-	done
 	umask 077
+	require_cmd flock
 	exec 9>/run/update-simplex-servers.lock
 	flock -n 9 || error 'Another SimpleX update is running'
+	trap cleanup EXIT
+	trap 'exit 1' HUP INT TERM
+	for command_name in curl perl sha256sum systemctl useradd runuser timeout; do
+		require_cmd "$command_name"
+	done
 	if [[ $network == tor ]]; then
 		[[ -f /sys/fs/cgroup/cgroup.controllers ]] || error 'systemd IP filtering requires cgroup v2'
 	fi
@@ -537,16 +589,15 @@ main() {
 	if [[ ! -f $helper ]]; then helper=$script_dir/../scripts/release-verify.pl; fi
 	[[ -f $helper ]] || error 'Missing release-verify helper'
 	WORK=$(mktemp -d /tmp/update-simplex-servers.XXXXXXXX)
-	trap cleanup EXIT
-	trap 'exit 1' HUP INT TERM
 
-	endpoint=$API/latest
-	if [[ -n $requested ]]; then endpoint=$API/tags/$requested; fi
+	if [[ $selection == chat-relay ]]; then repo=$CHAT_REPO; fi
+	endpoint=https://api.github.com/repos/${repo#https://github.com/}/releases/latest
+	if [[ -n $requested ]]; then endpoint=${endpoint%/latest}/tags/$requested; fi
 	fetch "$endpoint" "$WORK/release.json" || error 'Could not fetch SimpleX release metadata'
 	tag=$(perl "$helper" json-tag <"$WORK/release.json") || error 'Invalid release metadata'
 	[[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && (-z $requested || $tag == "$requested") ]] ||
 		error 'Expected a stable SimpleX release tag'
-	for server in "${servers[@]}"; do publish_server "$server" "$tag" "$arch" "$helper" "$network" "$public_host"; done
+	for server in "${servers[@]}"; do publish_server "$server" "$tag" "$arch" "$helper" "$repo" "$network" "$public_host"; done
 }
 
 main "$@"

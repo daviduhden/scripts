@@ -39,7 +39,7 @@ users.
 | [update-msedit.bash](update-msedit.bash) | Installs or updates Microsoft Edit from precompiled GitHub release binaries. |
 | [update-openrsync.bash](update-openrsync.bash) | Builds and installs openrsync, installing build dependencies through APT. |
 | [update-signify.bash](update-signify.bash) | Builds and installs the portable OpenBSD signify utility. |
-| [update-simplex-servers.bash](update-simplex-servers.bash) | Installs or updates official SimpleX SMP and XFTP servers on Debian 13+ amd64 and arm64. |
+| [update-simplex-servers.bash](update-simplex-servers.bash) | Installs or updates SimpleX SMP, XFTP and chat relays on Debian 13+ amd64 and arm64. |
 | [update-xd-torrent.bash](update-xd-torrent.bash) | Builds XD as an unprivileged account and installs the system unit defined by this repository. The service runs as `xd`. `--skip-service-and-user-setup` skips service setup. |
 | [update-xerj.bash](update-xerj.bash) | Installs verified upstream xerj assets through APT on Debian 13 or later. |
 | [rpi-update-safe.bash](rpi-update-safe.bash) | Runs `rpi-update` without rebooting on Raspberry Pi 5, repairs the DTB, and rebuilds and validates the initramfs for each installed boot image, including the `kernel8.img` fallback. Requires root. Backups cover the boot files replaced by the wrapper. |
@@ -159,6 +159,29 @@ for offline CA key storage and certificate rotation. For XFTP, set
 enabled so uploaded files survive a restart.
 [SMP guide](https://simplex.chat/docs/server.html) ·
 [XFTP guide](https://simplex.chat/docs/xftp-server.html)
+
+### SimpleX Chat relay
+
+`update-simplex-servers chat-relay` installs the stable SimpleX Chat CLI as
+`/usr/local/bin/simplex-chat-relay` using the same release digest verification.
+It creates `simplex-relay.service`, the `relay` service account and its data
+directory at `/var/opt/simplex-relay`. Use a systemd drop-in to set the
+display name before first start, add an avatar from the data directory, or set
+`--relay-address-server` to an SMP server of your choice. Keep the arguments
+`--relay --headless` and the database prefix `-d /var/opt/simplex-relay/relay`
+when overriding `ExecStart`. The chosen display name must match the existing
+profile after first start.
+
+```sh
+sudo systemctl enable --now simplex-relay.service
+sudo journalctl -u simplex-relay.service
+```
+
+The journal shows the relay address. Back up the relay databases while the
+service is stopped before upgrading across database migrations.
+For optional channel previews, follow the Caddy setup in the official guide,
+using `/var/www/relay-web-channels` for JSON and generated CORS rules.
+[Chat relay guide](https://simplex.chat/docs/chat-relay.html)
 
 ## AI CLI updates
 
