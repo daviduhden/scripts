@@ -1,25 +1,9 @@
 #!/bin/bash
 set -euo pipefail
 
-# GitHub repository sync helper.
-#
-# Clones every repository returned for OWNER into BASE_DIR, or refreshes
-# existing checkouts, using gh for authenticated API access and SSH URLs for
-# cloning. Requires an authenticated gh session and SSH access to GitHub.
-#
-# A fresh clone is staged with the previous working tree, then published.
-# Old Git metadata and working files remain in a private sibling backup.
-#
-# BASE_DIR must already exist and is not created here. It defaults to
-# ${HOME}/git, prompting first when stdin is a terminal unless
-# --non-interactive is given. No elevation is used.
-#
-# Environment variables:
-#   OWNER     GitHub username to sync (default: daviduhden)
-#   BASE_DIR  Local directory to clone into (default: ${HOME}/git)
-# Flags:
-#   -n, --non-interactive  Do not question
-#                          (use default BASE_DIR if unset)
+# Synchronize repositories for OWNER into an existing BASE_DIR. Use gh for
+# repository discovery and SSH for Git. Stage replacements alongside the
+# existing checkouts and retain their prior contents in private backups.
 #
 # See the LICENSE file at the top of the project tree for copyright
 # and license details.

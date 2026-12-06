@@ -1,17 +1,9 @@
 #!/bin/bash
 set -euo pipefail
 
-# Download audio from YouTube and convert it to OGG Vorbis.
-#
-# - Uses yt-dlp to fetch the best available audio into a temporary directory.
-# - Re-encodes the result with FFmpeg at Vorbis quality level 6 and writes
-#   <sanitized-title>.ogg into the current working directory. An existing file
-#   with the same name is overwritten.
-# - Derives the output name from the downloaded file: lowercase, spaces become
-#   underscores, and characters outside [a-z0-9._-] are removed.
-# - Reads cookies from the invoking desktop user's Trivalent/Chromium profile
-#   (needed for age- or membership-restricted videos). The script performs no
-#   elevation itself.
+# Download YouTube audio using the desktop browser's cookies and encode it
+# as Ogg Vorbis. Write a sanitized filename in the current directory,
+# replacing any existing file with the same name.
 #
 # See the LICENSE file at the top of the project tree for copyright
 # and license details.

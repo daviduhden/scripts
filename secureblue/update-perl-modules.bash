@@ -1,23 +1,9 @@
 #!/bin/bash
 set -euo pipefail
 
-# SecureBlue local Perl module updater.
-#
-# Updates only the distributions installed in the user's local::lib (the tree
-# produced by cpanm --local-lib, by default $HOME/perl5). Run it as the user who
-# owns that tree; it performs no elevation and prepends the tree to PERL5LIB
-# and PATH for the tools it invokes.
-#
-# cpan-outdated lists outdated distributions, and cpanm reinstalls them with
-# --local-lib so they stay in the same tree. Dual-life core modules are excluded
-# by default: it is usually undesirable for a local copy of a module that ships
-# with the system or Homebrew Perl to shadow the packaged version.
-# --include-core considers them anyway, and --list only reports without
-# installing.
-#
-# App::cpanoutdated is installed into the local::lib on demand, so the first run
-# may need network access. cpanm then fetches distributions from CPAN; no root
-# access is used and nothing is installed system-wide.
+# Update distributions in the invoking user's local::lib tree. Skip core
+# modules unless --include-core is selected to avoid shadowing the packaged
+# Perl modules. Use --list to report available updates without reinstalling.
 #
 # See the LICENSE file at the top of the project tree for copyright
 # and license details.

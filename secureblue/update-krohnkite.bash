@@ -1,21 +1,9 @@
 #!/bin/bash
 set -euo pipefail
 
-# SecureBlue Krohnkite build and install helper.
-#
-# Builds the latest Krohnkite KWin script from a user-local checkout and
-# installs it into the current user's KDE configuration. It does not need root:
-# kpackagetool6 writes to the user's package directory.
-#
-# The checkout lives in ~/.local/src/Krohnkite. On each run it is fetched and
-# hard-reset to origin/HEAD, so local modifications in that checkout are
-# discarded. If the checkout is already current and the package is installed,
-# nothing is rebuilt. Otherwise the script runs `task package` (go-task) and
-# installs or upgrades builds/*.kwinscript with kpackagetool6.
-#
-# Requires git, 7z, go-task, and kpackagetool6. Build commands use the standard
-# allocator to avoid hardened_malloc issues. KWin must be restarted or the
-# session restarted before a new version is loaded.
+# Build and install the Krohnkite KWin package for the desktop user.
+# Reset the managed checkout to origin/HEAD, discarding local edits there.
+# Restart KWin or the session to load the updated package.
 #
 # See the LICENSE file at the top of the project tree for copyright
 # and license details.
