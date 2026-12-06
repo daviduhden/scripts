@@ -34,6 +34,10 @@ The shell validator inventories sources once. Treat failures from discovery
 or shfmt as validation errors even if the tool produces no offending filenames.
 Use `make test VALIDATION_FLAGS='--check --strict'` in CI to run strict
 shell and Perl validation once before isolated regressions.
+When reproducing ShellCheck findings, check the runner's version as well as
+the local one. Older Ubuntu ShellCheck releases flag single-quoted child-shell
+commands with positional parameters (SC2016). Use a quoted heredoc with
+`bash -s --` for probes that must expand arguments in the child shell.
 
 Use `--strict` to fail when optional tools or Perl modules are missing.
 Non-strict runs record `[SKIP]` diagnostics and counts rather than claiming

@@ -295,7 +295,11 @@ UNIT
 	systemctl is-active --quiet "$name.service" || error "$name did not start"
 	for ((attempt = 0; attempt < 5; attempt++)); do
 		if [[ $network == clearnet ]]; then
-			if timeout 2s /bin/bash -c 'exec 3<>/dev/tcp/127.0.0.1/$1' _ "$port" 2>/dev/null; then break; fi
+			if timeout 2s /bin/bash -s -- "$port" 2>/dev/null <<'TCP'; then
+				exec 3<>/dev/tcp/127.0.0.1/"$1"
+TCP
+				break
+			fi
 		elif probe_onion "$onion" "$port"; then
 			break
 		fi
