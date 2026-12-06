@@ -1,33 +1,9 @@
 #!/bin/bash
 set -euo pipefail
 
-# Hardened malloc global install/update script for Debian 13
-# Downloads, builds and globally installs
-# hardened_malloc from GrapheneOS,
-# both the default (maximum security) and light (balanced) variants.
-# Configures /etc/ld.so.preload for global preloading.
-#
-# Supports amd64 (x86_64) and arm64 (aarch64).
-#
-# Requirements: Debian 13 (ID=debian, VERSION_ID=13), root privileges,
-# network access, git, gmake, install, uname, and nproc. Missing build
-# dependencies (git, clang, make, build-essential) are installed through
-# apt.
-#
-# Side effects:
-#  - Clones or updates the source under $HOME/.local/src/hardened_malloc
-#    and checks out the latest version tag
-#  - Installs both variants into /usr/local/lib
-#  - Writes /etc/sysctl.d/80-hardened_malloc.conf and applies it
-#  - Runs ldconfig
-#  - Backs up /etc/ld.so.preload when present, then rewrites it to
-#    preload the default variant globally
-#  - Records the installed tag in /usr/local/lib/.hardened_malloc_version
-#
-# The preload applies to every dynamically linked program after a
-# reboot or new process start. When /etc/ld.so.preload already exists,
-# it is backed up as /etc/ld.so.preload.bak.<timestamp>. This is an
-# install or update script; it does not provide an uninstall path.
+# Build and install both hardened_malloc variants on Debian 13. Back up
+# /etc/ld.so.preload before enabling the default variant system-wide, and
+# apply the allocator's sysctl settings. New processes use the preload.
 #
 # See the LICENSE file at the top of the project tree for copyright
 # and license details.

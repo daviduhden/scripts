@@ -2,26 +2,10 @@
 
 set -euo pipefail
 
-# Argon One V3 maintenance script
-#  - Updates EEPROM (argon-eeprom.sh)
-#  - Updates power button & fan control script (argon1.sh)
-#  - Can run interactively or from cron (non-interactive)
-#
-# Requirements: root privileges, network access, curl, bash, mktemp,
-# and reboot. The script verifies connectivity to download.argon40.com
-# with a HEAD request before downloading.
-#
-# Side effects:
-#  - Prepares and verifies both installers before running either of them
-#    with bash as root
-#  - May reboot the system, depending on the option or interactive
-#    answer
-#
-# Script execution requires operator-pinned SHA-256 digests or explicit
-# --trust-upstream. ARGON_EEPROM_SCRIPT/ARGON_CONTROL_SCRIPT select local files;
-# supplied digests also apply to local files. Scripts execute as root. Temporary files are
-# removed on exit. Use --no-reboot for cron, or --auto-reboot to reboot
-# without prompting.
+# Update Argon One V3 firmware and controls. Prepare and verify both root
+# installers before running either. Pin their SHA-256 digests or explicitly
+# opt into --trust-upstream. Use --no-reboot for unattended runs without
+# a reboot, or --auto-reboot to reboot without a prompt.
 #
 # See the LICENSE file at the top of the project tree for copyright
 # and license details.
