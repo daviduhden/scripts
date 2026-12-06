@@ -14,21 +14,9 @@ TMPLOG=$(mktemp "${TMPDIR:-/tmp}/clang-format-all.XXXXXX") || {
 printf '%s\n' "[INFO] Logging to: $TMPLOG" >&3
 exec >"$TMPLOG" 2>&1
 
-# clang-format-all.sh
-# - Recursively finds all C/C++ and Java source files under ROOT_DIR
-#   (default: current directory, excluding .git directories) and applies
-#   formatting.
-# - Prefers clang-format for C++11/14/17/20/23 and C11/C17/C23 projects,
-#   otherwise knfmt.
-# - Detects literal C and C++ standards in build metadata in ancestor
-#   directories.
-# - C_FORMAT_STANDARD overrides detection (e.g. c++23, cxx23, c23 or c99).
-# - Java sources are always formatted with clang-format; knfmt is never used
-#   for Java.
-# - Uses a project-root .clang-format when present; otherwise uses the bundled
-#   Openbar style.
-# - Usage: ./clang-format-all.sh [ROOT_DIR]
-# - Requires: knfmt or clang-format in PATH.
+# Format C, C++ and Java files under the selected root. Choose the C/C++
+# formatter from the detected or overridden language standard. Java always
+# uses clang-format with project configuration or the bundled fallback.
 #
 # See the LICENSE file at the top of the project tree for copyright
 # and license details.

@@ -13,18 +13,8 @@ TMPLOG=$(mktemp "${TMPDIR:-/tmp}/clang-tidy-all.XXXXXX") || {
 printf '%s\n' "[INFO] Logging to: $TMPLOG" >&3
 exec >"$TMPLOG" 2>&1
 
-# clang-tidy-all.sh
-# - Recursively finds all C/C++ source files under ROOT_DIR
-#   (default: current directory excluding .git) and runs
-#   clang-tidy.
-# - C files run with -std=c23; C++ files run with -std=c++23.
-# - Every invocation uses the bundled security-focused configuration
-#   (tests-format/clang-tidy.yaml, installed under ${TESTS_FORMAT_DIR}/config),
-#   ignoring project-local .clang-tidy files. The configuration is based on
-#   knfmt's .clang-tidy and extended for maximum safety.
-# - Usage: ./clang-tidy-all.sh [ROOT_DIR]
-# - Optional: set CLANG_TIDY_BUILD_DIR to pass -p <build-dir>
-# - Requires: clang-tidy in PATH
+# Analyze C and C++ sources under the selected root with the bundled rules.
+# CLANG_TIDY_BUILD_DIR can point to the build directory for compiler flags.
 #
 # See the LICENSE file at the top of the project tree for copyright
 # and license details.

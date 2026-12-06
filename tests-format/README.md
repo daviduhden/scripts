@@ -8,7 +8,7 @@ Command Prompt without a POSIX shell or Make.
 
 | Script | Purpose and interface |
 | --- | --- |
-| [clang-format-all.sh](clang-format-all.sh) | Formats C/C++ recursively under `[ROOT_DIR]`, preferring clang-format for modern C standards and knfmt otherwise. `C_FORMAT_STANDARD` overrides detection. Uses the root's readable `.clang-format` or falls back to the bundled style. |
+| [clang-format-all.sh](clang-format-all.sh) | Formats C, C++, and Java recursively under `[ROOT_DIR]`. Prefers clang-format for recognized modern C and C++ standards and knfmt for other C and C++ files. Java requires clang-format. `C_FORMAT_STANDARD` overrides C/C++ detection. clang-format uses the root's readable `.clang-format` or the bundled style. |
 | [clang-tidy-all.sh](clang-tidy-all.sh) | Runs clang-tidy on C/C++ under `[ROOT_DIR]` with C23/C++23 defaults and the bundled security-focused configuration. `CLANG_TIDY_BUILD_DIR` supplies a compilation database directory. |
 | [fourmolu-all.sh](fourmolu-all.sh) | Formats Haskell `.hs`, `.hsig`, and `.hs-boot` files under `[ROOT_DIR]` using the bundled Fourmolu configuration. |
 | [fix-permissions.sh](fix-permissions.sh) | Classifies file contents and normalizes modes. `--check` is read-only and skips Git-ignored artifacts; `--dry-run` previews and `--verbose` explains decisions. |

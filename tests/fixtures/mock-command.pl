@@ -1,4 +1,5 @@
 #!__PERL__
+# Dispatch by installed command name and check the options passed by validators.
 use strict;
 use warnings;
 

@@ -12,16 +12,8 @@ TMPLOG=$(mktemp "${TMPDIR:-/tmp}/fourmolu-all.XXXXXX") || {
 printf '%s\n' "[INFO] Logging to: $TMPLOG" >&3
 exec >"$TMPLOG" 2>&1
 
-# fourmolu-all.sh
-# - Recursively finds all Haskell source files (*.hs, *.hsig and *.hs-boot)
-#   under ROOT_DIR (default: current directory, excluding .git directories)
-#   and formats them in place with fourmolu.
-# - fourmolu always uses the bundled fourmolu-all.yaml (installed without its
-#   extension) and ignores any
-#   project-local fourmolu.yaml/.fourmolu.yaml, mirroring clang-format-all
-#   and its bundled clang-format style.
-# - Usage: ./fourmolu-all.sh [ROOT_DIR]
-# - Requires: fourmolu in PATH
+# Format Haskell sources under the selected root with the bundled
+# configuration, regardless of project-local Fourmolu settings.
 #
 # See the LICENSE file at the top of the project tree for copyright
 # and license details.

@@ -3,7 +3,7 @@ rem Static checks for the Windows installer, launchers and Perl manifest.
 rem Usage: validate-windows-installer.bat [ROOT_DIR]
 rem Defaults to the repository containing this validator, from any directory.
 rem Exit status: 0 success, 1 validation failure, 2 invalid arguments.
-rem Requires only cmd.exe and the built-in Windows PowerShell.
+rem Uses cmd.exe and Windows PowerShell for static checks only.
 rem See the LICENSE file at the top of the project tree for license details.
 setlocal EnableExtensions DisableDelayedExpansion
 set "ROOT_DIR=%~1"

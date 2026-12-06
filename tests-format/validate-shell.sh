@@ -1,6 +1,9 @@
 #!/bin/sh
 set -eu
 
+# Check shell syntax, lint and formatting for the selected tree. Use
+# checkbashisms for POSIX sh and require optional tools in strict mode.
+
 # Announce the log path on descriptor 3, then redirect normal output to the
 # log. The trap removes the temporary failure and format lists on exit or
 # signal; the log itself is kept for inspection. The helper variables start
@@ -17,16 +20,6 @@ trap 'exit 1' HUP INT TERM
 printf '%s\n' "[INFO] Logging to: $TMPLOG" >&3
 exec >"$TMPLOG" 2>&1
 
-# validate-shell.sh
-# - Recursively finds all shell scripts under ROOT_DIR
-#   (default: current directory) and checks formatting
-#   with shfmt, shell syntax, bash syntax, ksh syntax and
-#   checkbashisms for POSIX sh scripts. It also runs the
-#   ShellCheck linter (if available, treating warnings as errors).
-# - Usage: ./validate-shell.sh [--check|--format] [--strict] [ROOT_DIR]
-# - Requires: shfmt, shellcheck, checkbashisms and ksh
-#   (all optional) in PATH
-#
 # See the LICENSE file at the top of the project tree for copyright
 # and license details.
 

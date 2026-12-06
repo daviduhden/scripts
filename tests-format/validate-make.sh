@@ -1,6 +1,9 @@
 #!/bin/sh
 set -eu
 
+# Check Makefile formatting and lint. Use --make-dry-run only on trusted
+# input because make can run commands while parsing, even with -n.
+
 # Announce the log path on descriptor 3, then send normal output to the log.
 # The log remains under ${TMPDIR:-/tmp} after exit for inspection.
 exec 3>&1 4>&2
@@ -13,14 +16,6 @@ trap 'exit 1' HUP INT TERM
 printf '%s\n' "[INFO] Logging to: $TMPLOG" >&3
 exec >"$TMPLOG" 2>&1
 
-# validate-make.sh
-# - Recursively finds all Makefiles under ROOT_DIR
-#   (default: current directory), checks formatting with
-#   mbake and lints with checkmake. --make-dry-run opts into evaluating
-#   trusted Makefiles with bmake/make; even -n can execute parse-time commands.
-# - Usage: ./validate-make.sh [--check|--format] [--strict] [ROOT_DIR]
-# - Uses: mbake, checkmake, bmake (or make) in PATH when available
-#
 # See the LICENSE file at the top of the project tree for copyright
 # and license details.
 

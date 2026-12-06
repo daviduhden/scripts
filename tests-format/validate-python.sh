@@ -1,14 +1,9 @@
 #!/bin/sh
 set -eu
 
-# validate-python.sh
-# - Recursively checks Python files under ROOT_DIR (default: current directory)
-#   with Ruff formatting and lint checks, excluding .git directories.
-# - Formatting is checked without caches by default; --format explicitly
-#   applies changes, which still make validation fail for diff review.
-# - Usage: ./validate-python.sh [--check|--format] [--strict] [ROOT_DIR]
-# - Requires: find, sed, grep, sort, wc, tr and ruff in PATH when Python files
-#   are present; mktemp and rm are always required.
+# Check Python formatting and lint with Ruff, without creating caches.
+# Only --format rewrites sources. Formatting drift still returns status 2
+# so the caller can review the diff.
 # See the LICENSE file at the top of this project tree for copyright and
 # license details.
 

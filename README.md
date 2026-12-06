@@ -173,9 +173,10 @@ when it runs.
 ## Validation and formatting
 
 `clang-format-all [ROOT_DIR]` (default `.`) prefers `clang-format` for
-C11, C17 and C23, including GNU variants and the C18/C2x aliases. Otherwise
-it prefers `knfmt`; if the preferred tool is absent, it uses the available
-one and warns when modern C must fall back to `knfmt`.
+C11, C17, C23, and C++11 through C++23, including recognized GNU variants
+and C standard aliases. For other C and C++ sources it prefers `knfmt` and
+falls back to the available formatter. Java files require `clang-format`
+and are skipped with a diagnostic when it is unavailable.
 Literal standards are detected in ancestor Makefiles, CMakeLists.txt,
 meson.build and compile_commands.json, stopping at the repository boundary.
 This does not evaluate build logic or resolve per-target compilation commands;

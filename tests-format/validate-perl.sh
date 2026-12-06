@@ -1,6 +1,9 @@
 #!/bin/sh
 set -eu
 
+# Check Perl syntax, style and formatting. Only format mode writes sources.
+# PERLCRITIC_SEVERITY defaults to 5. Lower values enable stricter policies.
+
 # Announce the log path on descriptor 3, then send normal output to the log.
 # The log is retained; temporary result lists are cleaned on exit.
 exec 3>&1 4>&2
@@ -13,17 +16,6 @@ trap 'exit 1' HUP INT TERM
 printf '%s\n' "[INFO] Logging to: $TMPLOG" >&3
 exec >"$TMPLOG" 2>&1
 
-# validate-perl.sh
-# - Recursively finds all Perl files under ROOT_DIR
-#   (default: current directory) and checks formatting
-#   with perltidy, Perl syntax and Perl::Critic.
-# - Usage: ./validate-perl.sh [--check|--format] [--strict] [ROOT_DIR]
-# - Requires: perl in PATH
-# - Optional: perltidy in PATH (formatting is skipped when absent);
-#   perlcritic, either in PATH or in the local::lib
-#   $PERL_LOCAL_LIB (default ~/perl5). It is run at --severity 5 by
-#   default; set PERLCRITIC_SEVERITY to change the threshold (lower is
-#   stricter).
 # See the LICENSE file at the top of the project tree for copyright
 # and license details.
 

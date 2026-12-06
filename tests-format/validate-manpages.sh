@@ -13,15 +13,8 @@ TMPLOG=$(mktemp "${TMPDIR:-/tmp}/validate-manpages.XXXXXX") || {
 printf '%s\n' "[INFO] Logging to: $TMPLOG" >&3
 exec >"$TMPLOG" 2>&1
 
-# validate-manpages.sh
-# - Recursively finds all man pages under ROOT_DIR
-#   (default: current directory excluding .git) and runs
-#   mandoc lint on them, treating warnings as errors.
-# - Usage: ./validate-manpages.sh [ROOT_DIR]
-# - Optional: mandoc in PATH; validation is skipped when it is absent
-#
-# Note: mandoc is a BSD tool; on Linux, install it via
-# your package manager (e.g., apt, dnf).
+# Lint manual pages under the selected root with mandoc. Treat warnings as
+# errors and report a skip when mandoc is unavailable.
 #
 # See the LICENSE file at the top of the project tree for copyright
 # and license details.
