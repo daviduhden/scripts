@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 
-# Install or update SimpleX servers and chat relays.
+# Install or update SimpleX servers, chat relays and WebRTC ICE services.
 # See the LICENSE file at the top of the project tree for copyright
 # and license details.
 
@@ -42,11 +42,12 @@ require_cmd() {
 
 usage() {
 	cat <<'HELP'
-Usage: update-simplex-servers {smp|xftp|all|chat-relay} [OPTIONS]
+Usage: update-simplex-servers {smp|xftp|all|chat-relay|webrtc} [OPTIONS]
 
 Install or update SimpleX services on Debian 13+ (amd64, arm64).
   all               Install or update SMP and XFTP.
   chat-relay        Install the SimpleX Chat CLI as simplex-relay.service.
+  webrtc            Install or update Debian's coturn package for STUN/TURN.
 New services remain disabled until configured and enabled.
 
 Options:
@@ -57,6 +58,7 @@ Options:
                           Tor modes install Tor from APT if needed.
                           All setup modes start and enable the selected units.
   --version TAG     Select a stable vX.Y.Z release for SMP/XFTP or chat-relay.
+                    WebRTC follows the configured APT repositories.
   -h, --help        Show this help message and exit.
 HELP
 }
@@ -374,6 +376,38 @@ WantedBy=multi-user.target
 UNIT
 }
 
+update_coturn() {
+	local dropin=$UNIT_DIR/coturn.service.d guard installed
+	guard=$dropin/90-simplex-install.conf
+	installed=$(dpkg-query -W -f='${db:Status-Status}' coturn 2>/dev/null) || installed=''
+	if [[ $installed != installed && ! -e $guard && ! -L $guard ]]; then
+		prepare_directory "$dropin" 0 0
+		UNIT_PENDING=$(mktemp "$dropin/.install.XXXXXXXX")
+		printf '[Unit]\nConditionPathExists=!%s\n' "$guard" >"$UNIT_PENDING"
+		chmod 0644 "$UNIT_PENDING"
+		ln -T -- "$UNIT_PENDING" "$guard"
+		rm -f -- "$UNIT_PENDING"
+		UNIT_PENDING=''
+	fi
+	if [[ -e $guard || -L $guard ]]; then
+		prepare_directory "$dropin" 0 0
+		if [[ ! -f $guard || -L $guard || $(stat -c %u -- "$guard") != 0 ]] ||
+			! printf '[Unit]\nConditionPathExists=!%s\n' "$guard" | cmp -s "$guard"; then
+			error "Unexpected Coturn install guard: $guard"
+		fi
+		# Debian's postinst may enable and start the service. Block startup
+		# until APT finishes and the unit has been disabled.
+		systemctl daemon-reload
+	fi
+	apt-get install --no-remove -o Dpkg::Options::=--force-confold coturn
+	if [[ -f $guard ]]; then
+		systemctl disable coturn.service
+		rm -- "$guard"
+		systemctl daemon-reload
+		log 'Configure /etc/turnserver.conf before enabling coturn.service'
+	fi
+}
+
 publish_server() {
 	local server=$1 tag=$2 arch=$3 helper=$4 repo=$5 network=$6 public_host=$7
 	local name="$1-server" unit_name="$1-server" account=$1 data=simplex asset url digest actual banner
@@ -498,7 +532,7 @@ main() {
 		usage
 		return
 		;;
-	smp | xftp | chat-relay) servers=("$selection") ;;
+	smp | xftp | chat-relay | webrtc) servers=("$selection") ;;
 	all) servers=(smp xftp) ;;
 	*)
 		usage >&2
@@ -538,8 +572,11 @@ main() {
 		esac
 		shift
 	done
-	if [[ -n $network && $selection == chat-relay ]]; then
+	if [[ -n $network && ($selection == chat-relay || $selection == webrtc) ]]; then
 		error 'Network setup options apply to SMP and XFTP only'
+	fi
+	if [[ $selection == webrtc && -n $requested ]]; then
+		error 'WebRTC follows APT; --version applies to SimpleX binaries only'
 	fi
 
 	# shellcheck disable=SC1091 # System-provided distribution metadata.
@@ -561,6 +598,10 @@ main() {
 	flock -n 9 || error 'Another SimpleX update is running'
 	trap cleanup EXIT
 	trap 'exit 1' HUP INT TERM
+	if [[ $selection == webrtc ]]; then
+		update_coturn
+		return
+	fi
 	for command_name in curl perl sha256sum systemctl useradd runuser timeout; do
 		require_cmd "$command_name"
 	done

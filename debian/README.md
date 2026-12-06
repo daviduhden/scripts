@@ -39,7 +39,7 @@ users.
 | [update-msedit.bash](update-msedit.bash) | Installs or updates Microsoft Edit from precompiled GitHub release binaries. |
 | [update-openrsync.bash](update-openrsync.bash) | Builds and installs openrsync, installing build dependencies through APT. |
 | [update-signify.bash](update-signify.bash) | Builds and installs the portable OpenBSD signify utility. |
-| [update-simplex-servers.bash](update-simplex-servers.bash) | Installs or updates SimpleX SMP, XFTP and chat relays on Debian 13+ amd64 and arm64. |
+| [update-simplex-servers.bash](update-simplex-servers.bash) | Installs or updates SimpleX SMP, XFTP, chat relays and Coturn for WebRTC on Debian 13+ amd64 and arm64. |
 | [update-xd-torrent.bash](update-xd-torrent.bash) | Builds XD as an unprivileged account and installs the system unit defined by this repository. The service runs as `xd`. `--skip-service-and-user-setup` skips service setup. |
 | [update-xerj.bash](update-xerj.bash) | Installs verified upstream xerj assets through APT on Debian 13 or later. |
 | [rpi-update-safe.bash](rpi-update-safe.bash) | Runs `rpi-update` without rebooting on Raspberry Pi 5, repairs the DTB, and rebuilds and validates the initramfs for each installed boot image, including the `kernel8.img` fallback. Requires root. Backups cover the boot files replaced by the wrapper. |
@@ -182,6 +182,31 @@ service is stopped before upgrading across database migrations.
 For optional channel previews, follow the Caddy setup in the official guide,
 using `/var/www/relay-web-channels` for JSON and generated CORS rules.
 [Chat relay guide](https://simplex.chat/docs/chat-relay.html)
+
+### WebRTC ICE with Coturn
+
+`update-simplex-servers webrtc` installs or updates Coturn from Debian APT.
+The first installation leaves `coturn.service` disabled while you configure
+`/etc/turnserver.conf`. Debian's unit already runs as `turnserver` under
+systemd. Configure `fingerprint`, `lt-cred-mech`, `realm`, `server-name`
+and a dedicated `user=LOGIN:PASSWORD`. Use `syslog` for logging. For TLS,
+place the full certificate chain and key at `/var/lib/turn/cert.pem` and
+`/var/lib/turn/key.pem`, with the key readable by the service account and
+protected from other users. Point `cert` and `pkey` at those paths.
+
+Open the configured listener ports and relay range in your firewall. The
+defaults are TCP/UDP 3478, TLS/DTLS 5349 and relay ports 49152–65535. If you
+choose the optional TLS port 443, give the service `CAP_NET_BIND_SERVICE`
+through systemd and use a listener address where that port is free. SMP, XFTP
+and Caddy can also use TCP 443.
+
+Once configured, run `sudo systemctl enable --now coturn.service`.
+In SimpleX Chat, open **Settings / Network & Servers / WebRTC ICE servers**
+and enter the ICE URLs for the listeners you configured, one per line.
+For example, use `stun:turn.example.com:3478` and
+`turn:LOGIN:PASSWORD@turn.example.com:3478` for the plain listeners, or
+`turns:LOGIN:PASSWORD@turn.example.com:5349` for TURN over TLS.
+[WebRTC guide](https://simplex.chat/docs/webrtc.html)
 
 ## AI CLI updates
 

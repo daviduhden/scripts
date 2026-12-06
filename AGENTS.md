@@ -82,6 +82,9 @@ or dual-network deployments. In dual mode one server identity advertises
 the public DNS name first and the onion name second. Keep the legacy
 `tor.conf` loopback policy for Tor-only setups and never reuse it for dual
 mode. Repeated setup must match the installed policy and transport addresses.
+`webrtc` uses Debian's Coturn package and guards first-install service
+startup until package configuration has completed and the unit is disabled.
+Keep the guard retryable across an interrupted package installation.
 
 ## Conventions
 

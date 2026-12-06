@@ -91,6 +91,10 @@ terminal-dependent settings independent of Homebrew availability.
    for adoption of an identical untracked file.
 8. For privileged or destructive code, follow `system-change-safety` before
    writing the implementation.
+   When adding a Debian package for a service that requires site configuration,
+   inspect its unit and maintainer scripts. Coturn's package enables and starts
+   the unit on first installation. Preserve the updater's retryable startup
+   guard until APT succeeds and the unit has been disabled.
    For SimpleX SMP/XFTP, publish configuration only after the network policy
    is in place. Keep Tor-only IP filtering separate from the Tor dependency
    used by dual-network services. A local TCP probe establishes local
