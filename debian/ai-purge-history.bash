@@ -2,22 +2,11 @@
 
 set -euo pipefail
 
-# AI assistant history cleanup for Debian.
-# - Removes session history for Codex, GitHub Copilot, and Claude Code.
-# - Removes OpenCode prompt history and sessions through the OpenCode CLI.
-# - Removes Crush data and project-local Swival history/state.
-# - Keeps configuration files and credentials intact.
-# - Supports --dry-run/-n or DRY_RUN=1 to preview without deleting.
-#
-# Run this as the user whose data should be removed; it does not
-# require root and does not elevate. Deletion is permanent: there is
-# no prompt, backup, or trash step.
-#
-# The history locations can be overridden with CODEX_HOME,
-# COPILOT_HOME, CLAUDE_CONFIG_DIR, OPENCODE_STATE_HOME, and
-# CRUSH_GLOBAL_DATA, plus the standard XDG variables. Set
-# SWIVAL_PROJECT_HOME to select the project whose .swival state is
-# purged; it defaults to the current working directory.
+# Purge selected AI assistant history as the user who owns it.
+# Use --dry-run to preview permanent deletion. OpenCode sessions are removed
+# through its CLI so the credential database stays in place. The entire
+# Crush data directory, including any settings, requires --include-crush-data.
+# Swival cleanup targets SWIVAL_PROJECT_HOME or the current project.
 #
 # See the LICENSE file at the top of the project tree for copyright
 # and license details.

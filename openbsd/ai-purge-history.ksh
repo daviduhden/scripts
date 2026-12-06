@@ -2,17 +2,11 @@
 
 set -eu
 
-# AI assistant history cleanup for OpenBSD.
-# - Removes session history for Codex, GitHub Copilot, and Claude Code.
-# - Removes Crush data and project-local Swival history/state.
-# - Keeps configuration files and credentials intact.
-# - Supports --dry-run/-n or DRY_RUN=1 to preview without deleting.
-#
-# Set SWIVAL_PROJECT_HOME to select the project whose .swival state is purged.
-#
-# Run this as the user whose history should be removed. It needs write access
-# to the configured paths, not root; the defaults are under that user's home
-# and the current project directory.
+# Purge selected AI assistant history as the user who owns it.
+# Use --dry-run to preview permanent deletion. OpenCode sessions are removed
+# through its CLI so the credential database stays in place. The entire
+# Crush data directory, including any settings, requires --include-crush-data.
+# Swival cleanup targets SWIVAL_PROJECT_HOME or the current project.
 #
 # See the LICENSE file at the top of the project tree for copyright
 # and license details.

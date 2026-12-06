@@ -2,19 +2,11 @@
 
 set -euo pipefail
 
-# AI assistant history cleanup for SecureBlue.
-#
-# Removes conversation and session state for Codex, GitHub Copilot, Claude Code, OpenCode,
-# Crush, and the Swival project selected by SWIVAL_PROJECT_HOME. Configuration
-# files and credentials are intentionally left in place.
-#
-# Run this as the desktop user whose history should be purged: the paths are
-# resolved from that user's HOME and XDG directories, and the script performs
-# no elevation. Each tool's own environment variable overrides the defaults
-# below, matching where the tools themselves store their state.
-#
-# Supports --dry-run/-n or DRY_RUN=1 to print the paths that would be removed
-# without deleting anything.
+# Purge selected AI assistant history as the user who owns it.
+# Use --dry-run to preview permanent deletion. OpenCode sessions are removed
+# through its CLI so the credential database stays in place. The entire
+# Crush data directory, including any settings, requires --include-crush-data.
+# Swival cleanup targets SWIVAL_PROJECT_HOME or the current project.
 #
 # See the LICENSE file at the top of the project tree for copyright
 # and license details.

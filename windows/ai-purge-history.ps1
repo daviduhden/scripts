@@ -1,14 +1,9 @@
 #!/usr/bin/env pwsh
 
-# AI assistant history cleanup for Windows.
-# - Removes session history for Codex, GitHub Copilot, and Claude Code.
-# - Removes OpenCode prompt history and sessions through the OpenCode CLI.
-# - Removes project-local Swival history/state.
-# - Keeps Codex/Copilot/OpenCode configuration and credentials intact.
-# - Preserves the Crush data directory unless -IncludeCrushData is given.
-#   That switch removes the entire directory, including any configuration
-#   stored there.
-# - Use -DryRun to preview without deleting anything.
+# Purge selected AI assistant history for the current user.
+# Use -DryRun to preview permanent deletion. OpenCode sessions are removed
+# through its CLI so the credential database stays in place. The entire
+# Crush data directory, including any settings, requires -IncludeCrushData.
 #
 # Set SWIVAL_PROJECT_HOME to select the project whose .swival state is purged.
 #
