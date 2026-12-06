@@ -1,25 +1,9 @@
 #!/bin/bash
 set -euo pipefail
 
-# Debian msedit update/install script (precompiled binaries)
-# - Reads the installed version with `edit --version` or `edit -v`
-# - Compares against latest GitHub release
-# - Downloads and installs if an update is needed
-#
-# Requirements: curl, tar, grep, awk, sort, uname, find, mktemp, head,
-# sed, and install. Root is not required if sudo is available; the
-# installation step is elevated through sudo when needed.
-#
-# Side effects:
-#  - Downloads the matching Linux release tarball into a temporary
-#    directory under /tmp
-#  - Installs the edit binary as /usr/local/bin/edit
-#  - Removes the temporary directory on exit
-#
-# The download is checked against the SHA-256 in GitHub release metadata;
-# this trusts GitHub HTTPS and is not an independent signature. Only x86_64 and aarch64 are supported. The installed
-# version is compared with the release tag as versions, so a newer
-# installed build is left in place.
+# Install Microsoft's Linux edit binary from the matching GitHub release
+# after checking the asset digest. Preserve an equal or newer installed
+# version and elevate only the installation steps.
 #
 # See the LICENSE file at the top of the project tree for copyright
 # and license details.

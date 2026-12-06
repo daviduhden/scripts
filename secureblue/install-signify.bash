@@ -1,21 +1,9 @@
 #!/bin/bash
 set -euo pipefail
 
-# SecureBlue signify install/update helper.
-#
-# Builds the portable OpenBSD signify implementation from source and installs
-# the binary as /usr/local/bin/signify. Run it as the normal desktop user:
-# Homebrew supplies the build dependencies, and run0 is used only for the
-# final installation.
-#
-# The script follows the newest v* release tag in the upstream repository and
-# checks out a detached HEAD. It builds with the bundled libbsd
-# (BUNDLED_LIBBSD=1), so the installed binary does not depend on a Homebrew
-# libbsd path. Source authenticity relies on Git's TLS transport; no separate
-# tag signature or binary checksum is verified.
-#
-# Repeat runs are cheap: the checkout under ~/.local/src is reused, and the
-# build is skipped when the tag and installed binary are already current.
+# Build portable signify from the newest upstream release tag. The bundled
+# libbsd keeps the installed executable independent of Homebrew's libbsd.
+# Build as the desktop user and use run0 for installation.
 #
 # See the LICENSE file at the top of the project tree for copyright
 # and license details.

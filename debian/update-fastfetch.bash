@@ -2,23 +2,8 @@
 
 set -euo pipefail
 
-# Debian fastfetch update script
-# Automatically update fastfetch on Debian-based systems.
-# - Fetch latest release tag from GitHub
-# - Download .deb package from GitHub releases
-# - Install the .deb package via apt/apt-get
-#
-# Requirements: root privileges, network access, curl, awk, uname,
-# find, and mktemp, plus either apt-get or apt. gh and git are optional;
-# gh can also download the release asset when available.
-#
-# Side effects:
-#  - Downloads the release .deb into a temporary directory under /tmp
-#  - Installs it with apt-get/apt and removes the temporary directory
-#    on exit
-#
-# Verify the exact GitHub release digest and Debian package metadata before
-# invoking APT. The digest is authenticated by the GitHub release channel.
+# Install the latest Fastfetch Debian package through APT. Require the exact
+# GitHub release digest and matching package metadata before installation.
 #
 # See the LICENSE file at the top of the project tree for copyright
 # and license details.

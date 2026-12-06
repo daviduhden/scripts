@@ -1,6 +1,6 @@
 #!/bin/bash
 # Locate an existing command or install its platform package. Print only the
-# executable directory so callers can use keg-only tools in the same process.
+# executable directory on stdout so callers can add it to their PATH.
 # See the LICENSE file at the top of the project tree for copyright details.
 set -euo pipefail
 
@@ -14,6 +14,7 @@ main() {
 		printf '%s\n' "${path%/*}"
 		return 0
 	fi
+	# Map the supported absolute Debian paths to their command and package names.
 	if [[ $platform == debian && ($cmd == /usr/bin/perl || $cmd == /usr/bin/rpi-update) ]]; then cmd=${cmd##*/}; fi
 	case "$platform:$cmd" in
 	debian:flock | debian:mountpoint | debian:runuser) package=util-linux ;;
@@ -42,6 +43,7 @@ main() {
 		;;
 	esac
 	if [[ $platform == debian ]]; then
+		# Elevate only APT and send its output to stderr.
 		local -a apt=(/usr/bin/apt-get)
 		if ((EUID != 0)); then apt=(sudo -- "${apt[@]}"); fi
 		"${apt[@]}" -o APT::Update::Error-Mode=any update >&2 || return
@@ -66,6 +68,7 @@ main() {
 			printf 'Homebrew is required to install %s.\n' "$package" >&2
 			return 1
 		}
+		# Resolve the formula's own bin directory for keg-only executables.
 		prefix=$("$brew" --prefix "$package") || return
 		dir=$prefix/bin
 		if [[ ! -x $dir/$cmd ]]; then

@@ -1,20 +1,9 @@
 #!/bin/bash
 set -euo pipefail
 
-# SecureBlue openrsync install/update helper.
-#
-# Builds openrsync from source using Homebrew's compiler and libraries, then
-# installs the binary and man pages under /usr/local. Run it as the normal
-# desktop user: only the final installation uses run0.
-#
-# Upstream release tags are stale, so this tracks the latest master commit.
-# The persistent checkout under ~/.local/src lets repeat runs fetch and compare
-# commits; a rebuild happens only when upstream moved or the installed binary
-# is missing.
-#
-# Build output is captured in a temporary log that is removed on success or via
-# the EXIT trap. Compiler invocations use the standard allocator because
-# SecureBlue's hardened allocator can break the toolchain.
+# Build openrsync with Homebrew tools and install it under /usr/local.
+# Track the master branch because upstream release tags are stale. Reuse
+# the desktop user's checkout and elevate only the installation.
 #
 # See the LICENSE file at the top of the project tree for copyright
 # and license details.

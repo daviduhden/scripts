@@ -2,26 +2,9 @@
 
 set -euo pipefail
 
-# Debian btop++ build/install script
-# Builds and installs the latest btop++ from source
-# on Debian-based systems.
-# - Fetches the latest release tag from GitHub
-# - Installs build dependencies if missing
-# - Clones the repo at that tag, builds, and installs
-#
-# Requirements: root privileges, network access, git, make, cmake, and
-# nproc. Build dependencies (git, build-essential, cmake,
-# libncurses-dev) are requested through APT when needed.
-#
-# Side effects:
-#  - Clones and builds the source in disposable staging as nobody
-#  - Publishes selected files under /usr/local
-#
-# The build runs with LD_PRELOAD unset, so a globally preloaded
-# allocator such as hardened_malloc does not affect the build tools.
-# If the clone fails, a release tarball is downloaded instead. When the
-# installed version already matches the latest tag, the source fetch,
-# build, and install are skipped.
+# Build the latest tagged btop++ release as an unprivileged user and
+# publish selected files under /usr/local. If Git fails, use the release
+# archive. Skip the build when the installed version is current.
 #
 # See the LICENSE file at the top of the project tree for copyright
 # and license details.

@@ -2,24 +2,10 @@
 
 set -eu
 
-# OpenBSD Crush installer/updater
-# Installs or updates Crush (charmbracelet/crush) from the
-# latest precompiled OpenBSD binary published on GitHub:
-#  - Detects the latest release via the GitHub API
-#  - Downloads the tarball for the running architecture
-#  - Verifies the SHA-256 checksum from checksums.txt
-#  - Installs the binary, manpage and license to /usr/local
-#  - Configures the DeepSeek provider/model (OpenAI-compatible
-#    API) in ~/.config/crush/crushrc for the target user, so
-#    crush is ready to use DeepSeek out of the box
-#
-# Usage: update-crush.ksh [USER]
-#   USER  user to configure for DeepSeek (default: root)
-#
-# Environment:
-#   DEEPSEEK_API_KEY  DeepSeek API key (consumed by crush at
-#                     runtime via the crushrc; not stored here)
-#   CRUSH_FORCE=1     Force reinstall even if up to date
+# Install the latest OpenBSD Crush binary and accompanying files under
+# /usr/local. Authenticate the checksum manifest with Sigstore and probe
+# the verified binary before publishing. Configure DeepSeek for the selected
+# user, who supplies DEEPSEEK_API_KEY at runtime.
 #
 # See the LICENSE file at the top of the project tree for copyright
 # and license details.

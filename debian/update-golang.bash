@@ -2,28 +2,9 @@
 
 set -euo pipefail
 
-# Debian golang update script
-# Automatically install/update Go (golang) to the latest stable version
-# on Linux systems using official tarballs.
-# - Fetch latest stable version from go.dev
-# - Download the appropriate tarball for the system architecture
-# - Install into /usr/local/go
-# - Ensure /usr/local/go/bin is in system-wide PATH via /etc/profile
-#
-# Requirements: root privileges, network access, curl, Perl, install, awk,
-# mv, uname, and mktemp. Only Linux is supported.
-#
-# Side effects:
-#  - Replaces /usr/local/go with the downloaded release
-#  - Appends an export to /etc/profile when /usr/local/go/bin is not
-#    already mentioned, after copying it to a timestamped backup
-#  - Stages the verified archive beside the destination and cleans it on exit
-#  - Retains prior installations under /usr/local/.go-backup.* for recovery
-#
-# The archive SHA-256 is checked against the exact official go.dev metadata.
-# This trusts HTTPS rather than an independent signature. A new tree is
-# prepared and version-checked before activation, with restoration on failure.
-# A distribution Go package is untouched; only /usr/local/go is replaced.
+# Install stable Go under /usr/local/go after checking the official archive
+# digest and staged version. Keep the prior tree for recovery and back up
+# /etc/profile before adding Go to the login PATH.
 #
 # See the LICENSE file at the top of the project tree for copyright
 # and license details.
