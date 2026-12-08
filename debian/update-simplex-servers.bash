@@ -770,8 +770,12 @@ build_master() {
 
 	for server in "${updates[@]}"; do
 		binary=$BIN_DIR/$server-server
-		data=simplex ini=smp-server.ini
-		if [[ $server == xftp ]]; then data=simplex-xftp ini=file-server.ini; fi
+		data=simplex
+		ini='smp-server.ini'
+		if [[ $server == xftp ]]; then
+			data=simplex-xftp
+			ini='file-server.ini'
+		fi
 		# This deployment path has only been reviewed for the in-memory SMP store.
 		if [[ $server == smp ]] && { [[ -d /var/opt/simplex/messages ]] ||
 			grep -Eq '^[[:space:]]*store_(queues|messages)[[:space:]]*=[[:space:]]*(journal|database)' "/etc/opt/$data/$ini"; }; then
@@ -873,7 +877,7 @@ main() {
 	arm64) arch=aarch64 ;;
 	*) error 'Supported Debian architectures are amd64 and arm64' ;;
 	esac
-	if ((!check && EUID != 0)); then
+	if ((!check)) && [[ $EUID != 0 ]]; then
 		exec /usr/bin/sudo -- /bin/bash "$(readlink -f -- "${BASH_SOURCE[0]}")" "${arguments[@]}"
 	fi
 	umask 077
