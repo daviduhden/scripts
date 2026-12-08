@@ -239,7 +239,8 @@ prepare_git_stage() {
 		warn 'Git downloads require a non-root GH_USER. Trying the ZIP fallback.'
 		return 1
 	fi
-	GIT_STAGE=$(mktemp -d "/tmp/site-sync.XXXXXX") || return 1
+	# Keep the checkout and publication snapshot off the RAM-backed /tmp.
+	GIT_STAGE=$(mktemp -d "/var/tmp/site-sync.XXXXXX") || return 1
 	# The fetch account can enter its own child but cannot replace its
 	# root-owned parent or see the separate captured archive.
 	chmod 0711 "$GIT_STAGE" || return 1
@@ -276,7 +277,7 @@ publish_git_snapshot() {
 	# Capture as the account that can read this mutable checkout. Never
 	# traverse its files or interpret its Git configuration as root.
 	(ulimit -f 2097152 &&
-		run_as_gh_user tar -czf - -C "$GIT_STAGE/fetch" src) \
+		run_as_gh_user tar --exclude=src/.git -czf - -C "$GIT_STAGE/fetch" src) \
 		>"$snapshot/site.tgz" || return 1
 	mkdir -m 0700 "$snapshot/tree" || return 1
 	perl "$SNAPSHOT_HELPER" tar-extract-all "$snapshot/site.tgz" \
@@ -498,7 +499,7 @@ sync_with_gh_cli() {
 			GH_HOST="$GH_HOST" \
 			gh repo clone "$repo_slug" \
 			"$stagedir" -- --branch "$BRANCH" \
-			--single-branch \
+			--single-branch --depth 1 \
 			>/dev/null 2>&1; then
 			break
 		fi
@@ -533,7 +534,7 @@ sync_with_git() {
 		return 1
 	}
 	stagedir="$GIT_STAGE/fetch/src"
-	if ! run_as_gh_user git clone --branch "$BRANCH" --single-branch \
+	if ! run_as_gh_user git clone --branch "$BRANCH" --single-branch --depth 1 \
 		-- "$origin_url" "$stagedir" >/dev/null 2>&1; then
 		finish_git_stage
 		return 1
@@ -592,7 +593,7 @@ sync_with_github_zip() {
 	local tmpdir zipfile unpack_dir srcdir listfile
 	require_cmd unzip || return 1
 	if ! command -v wget >/dev/null; then require_cmd curl || return 1; fi
-	tmpdir=$(mktemp -d "/tmp/site-sync.XXXXXX") || return 1
+	tmpdir=$(mktemp -d "/var/tmp/site-sync.XXXXXX") || return 1
 	zipfile="$tmpdir/source.zip"
 
 	if command -v curl >/dev/null 2>&1; then

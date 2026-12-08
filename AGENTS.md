@@ -254,8 +254,10 @@ pwsh -NoProfile -File .\windows\test-format\tests\run-tests.ps1
   until that job actually ran successfully.
 - Before changing a script, read its platform README and check `git status`.
   Do not revert, reformat, or commit unrelated changes.
-- Website sync stages a full repository checkout outside the document root,
-  then filters known GitHub/agent documentation, VCS metadata, development
+- Website sync stages a repository checkout outside the document root. Debian
+  uses a shallow clone under `/var/tmp` and excludes `src/.git` before making
+  the publication snapshot so Git and LFS metadata do not consume its budget.
+  Both implementations filter known GitHub/agent documentation, VCS metadata, development
   settings, tests, and caches before copying. Both implementations also remove
   only those known stale internal paths from the existing document root;
   preserve the active `.sync.lock`, public content, and linked maintenance
