@@ -387,11 +387,11 @@ function check(line, raw) {
 
     # ---- early-exit pipeline consumers (reported in END only
     #      when the script actually enables pipefail) ----
-    if (line ~ /\|[[:space:]]*head([[:space:]]|$|-)/)
+    if (line ~ /(^|[^|])\|[[:space:]]*head([[:space:]]|$|-)/)
         pipe_head[++ph_n] = NR
     if (prev_pipe && line ~ /^head([[:space:]]|$|-)/)
         pipe_head[++ph_n] = NR
-    if (line ~ /\|[[:space:]]*grep([[:space:]]+-[A-Za-z]*q|--quiet)/ &&
+    if (line ~ /(^|[^|])\|[[:space:]]*grep([[:space:]]+(-[A-Za-z]*q|--quiet))/ &&
         line !~ /-quit/)
         pipe_grep[++pg_n] = NR
 }
@@ -421,7 +421,7 @@ function check(line, raw) {
     gsub(/'[^']*'/, "QQ", masked)
     check(masked, raw)
     prev_pipe = 0
-    if (masked ~ /\|[[:space:]]*$/) prev_pipe = 1
+    if (masked ~ /(^|[^|])\|[[:space:]]*$/) prev_pipe = 1
     # A trailing backslash means the next physical line continues this
     # logical line; do not treat its arguments as new commands.
     prev_cont = (masked ~ /\\[[:space:]]*$/) ? 1 : 0

@@ -226,6 +226,16 @@ set -euo pipefail
 apt-cache policy | grep -q foo
 EOF
 
+# Logical OR does not pipe data into its right-hand command.
+cat >"$T/debian/grep-fallback.bash" <<'EOF'
+#!/bin/bash
+set -euo pipefail
+test -z "$1" || grep -Fq -- "$1" "$2"
+test -z "$1" || head -n 1 "$2"
+test -z "$1" ||
+	head -n 1 "$2"
+EOF
+
 # ---- same pipeline but no pipefail: no SIGPIPE finding ----
 cat >"$T/debian/pipe-safe.bash" <<'EOF'
 #!/bin/bash
@@ -407,6 +417,11 @@ if printf '%s' "$out" | grep -q 'WARNING debian/pipe-grep.bash'; then
 	pass
 else
 	fail_test "pipefail + | grep -q not flagged"
+fi
+if printf '%s' "$out" | grep -q 'WARNING debian/grep-fallback.bash'; then
+	fail_test "logical OR falsely flagged as a pipeline"
+else
+	pass
 fi
 if printf '%s' "$out" | grep -q 'WARNING debian/pipe-safe.bash'; then
 	fail_test "pipeline without pipefail falsely flagged"
