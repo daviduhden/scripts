@@ -76,10 +76,11 @@ description: >-
     Apply the same single-root ZIP entry policy before extraction on Debian
     and OpenBSD. Check types and declared expansion size from ZIP metadata
     before extraction, then check the resulting tree before publication.
-    Execute Git clone and LFS as the non-root fetch account. Capture via
-    that account into a root-private archive and validate its extraction
-    before deployment. Never run Git as root against the live tree or the
-    fetch account's checkout. Keep static public content root-owned and
+    Use a private staging tree. On Debian, run the GitHub CLI checkout and
+    its Git LFS fetch under `GH_USER`, and keep the snapshot root-private.
+    Run direct Git under the invoking account.
+    Validate the captured archive before deployment. Never run Git against
+    the live document root. Keep static public content root-owned and
     service-readable. In-place publication can be partial on failure,
     while the configured symlink mode supports activation rollback.
 11. For Debian repository keys, check the entire set of primary keys and

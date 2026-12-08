@@ -18,8 +18,7 @@ PATH=/usr/local/go/bin:/usr/local/sbin:/usr/local/bin
 PATH="${PATH}:/usr/sbin:/usr/bin:/sbin:/bin"
 export PATH
 
-# Preserve the original path and arguments so require_root can re-exec the
-# script through sudo without losing user-supplied options.
+# Resolve the script directory to locate the snapshot helper.
 if [[ -n ${BASH_SOURCE[0]:-} ]]; then
 	SCRIPT_PATH="${BASH_SOURCE[0]}"
 else
@@ -28,7 +27,6 @@ fi
 if command -v readlink >/dev/null 2>&1; then
 	SCRIPT_PATH="$(readlink -f "$SCRIPT_PATH")"
 fi
-SCRIPT_ARGS=("$@")
 SCRIPT_DIR=${SCRIPT_PATH%/*}
 SNAPSHOT_HELPER=$SCRIPT_DIR/release-verify
 if [ ! -f "$SNAPSHOT_HELPER" ]; then
@@ -41,32 +39,6 @@ warn() { printf '%s [WARN] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*"; }
 error() {
 	printf '%s [ERROR] %s\n' \
 		"$(date '+%Y-%m-%d %H:%M:%S')" "$*" >&2
-}
-
-# Re-exec through sudo when the script was not started as root. SCRIPT_ARGS
-# keeps the original command line across the privilege boundary.
-ROOT_ENV_VARS=(GH_USER GH_HOST REPO_SLUG)
-
-require_root() {
-	if [[ ${EUID:-$(id -u)} -eq 0 ]]; then
-		return 0
-	fi
-	if ! command -v sudo >/dev/null 2>&1; then
-		error "Root privileges are required and sudo was not found."
-		exit 1
-	fi
-	local -a env_args=()
-	local name
-	for name in "${ROOT_ENV_VARS[@]}"; do
-		if [[ -v $name ]]; then
-			env_args+=("$name=${!name}")
-		fi
-	done
-	log "Re-executing this script via sudo to gain root privileges..."
-	if ((${#env_args[@]} > 0)); then
-		exec sudo -- env "${env_args[@]}" "$SCRIPT_PATH" "${SCRIPT_ARGS[@]}"
-	fi
-	exec sudo -- "$SCRIPT_PATH" "${SCRIPT_ARGS[@]}"
 }
 
 # Remove only known repository and tooling paths from a staged tree or the
@@ -167,6 +139,7 @@ has_repo_content() {
 # failures are warnings; the checkout may still contain pointer files.
 fetch_lfs_files() {
 	local dir="$1"
+	shift
 	if ! command -v git >/dev/null 2>&1; then
 		warn "git not installed; cannot fetch LFS files."
 		return 1
@@ -176,9 +149,9 @@ fetch_lfs_files() {
 			"LFS files will not be downloaded."
 		return 1
 	fi
-	if run_as_gh_user test -d "$dir/.git"; then
+	if test -d "$dir/.git"; then
 		log "Fetching Git LFS files in $dir..."
-		run_as_gh_user git -C "$dir" lfs pull >/dev/null 2>&1 ||
+		"$@" git -C "$dir" lfs pull >/dev/null 2>&1 ||
 			warn "git lfs pull failed in $dir"
 	fi
 }
@@ -186,38 +159,10 @@ fetch_lfs_files() {
 ###########################
 # GitHub CLI / Git config #
 ###########################
+# Use the deployment account for GitHub CLI authentication and checkout.
 GH_USER="${GH_USER:-admin}"
 GH_HOST="${GH_HOST:-github.com}"
 REPO_SLUG="${REPO_SLUG:-daviduhden/daviduhden-website}"
-
-# Resolve the deployment account's home directory. getent is preferred
-# because the home may differ from /home/<user>; the fallback is only
-# a guess when getent is unavailable.
-if command -v getent >/dev/null 2>&1; then
-	if ! GH_HOME="$(getent passwd "$GH_USER" |
-		awk -F: '{print $6}')"; then
-		GH_HOME=""
-	fi
-else
-	GH_HOME="/home/$GH_USER"
-fi
-if [ -z "$GH_HOME" ] || [ ! -d "$GH_HOME" ]; then
-	error "Cannot determine a usable home directory for user '$GH_USER'."
-	exit 1
-fi
-
-GH_CONFIG_DIR="${GH_HOME}/.config/gh"
-
-# Execute a command as the deployment account. sudo is used when
-# present; otherwise su -c receives a shell-quoted command string built
-# with printf %q.
-run_as_gh_user() {
-	if command -v sudo >/dev/null 2>&1; then
-		sudo -u "$GH_USER" "$@"
-	else
-		su - "$GH_USER" -c "$(printf '%q ' "$@")"
-	fi
-}
 
 # A static site should not publish symbolic links: a symlink to a local file
 # can expose that file if the web server follows links. Reject the deployment
@@ -233,19 +178,9 @@ reject_source_symlinks() {
 }
 
 prepare_git_stage() {
-	local uid
-	uid=$(id -u "$GH_USER") || return 1
-	if [ "$uid" -eq 0 ]; then
-		warn 'Git downloads require a non-root GH_USER. Trying the ZIP fallback.'
-		return 1
-	fi
 	# Keep the checkout and publication snapshot off the RAM-backed /tmp.
 	GIT_STAGE=$(mktemp -d "/var/tmp/site-sync.XXXXXX") || return 1
-	# The fetch account can enter its own child but cannot replace its
-	# root-owned parent or see the separate captured archive.
-	chmod 0711 "$GIT_STAGE" || return 1
-	mkdir -m 0700 "$GIT_STAGE/fetch" || return 1
-	chown "$uid" "$GIT_STAGE/fetch"
+	mkdir -m 0700 "$GIT_STAGE/fetch"
 }
 
 finish_git_stage() {
@@ -274,10 +209,9 @@ check_deployment_tree() {
 publish_git_snapshot() {
 	local snapshot="$GIT_STAGE/snapshot"
 	mkdir -m 0700 "$snapshot" || return 1
-	# Capture as the account that can read this mutable checkout. Never
-	# traverse its files or interpret its Git configuration as root.
+	# Capture the private checkout and validate the snapshot before publication.
 	(ulimit -f 2097152 &&
-		run_as_gh_user tar --exclude=src/.git -czf - -C "$GIT_STAGE/fetch" src) \
+		tar --exclude=src/.git -czf - -C "$GIT_STAGE/fetch" src) \
 		>"$snapshot/site.tgz" || return 1
 	mkdir -m 0700 "$snapshot/tree" || return 1
 	perl "$SNAPSHOT_HELPER" tar-extract-all "$snapshot/site.tgz" \
@@ -470,33 +404,31 @@ ZIP_URL="${ZIP_URL}/archive/refs/heads/${BRANCH}.zip"
 ###################
 # GitHub CLI sync #
 ###################
-# Preferred path: clone the branch with the deployment account's gh
+# Preferred path: clone the branch with the selected account's gh
 # credentials, retrying up to five times. Returns non-zero when gh,
 # git, or the account configuration is missing, when authentication
 # fails, or when the checkout cannot be captured and validated.
 sync_with_gh_cli() {
 	local repo_slug="$REPO_SLUG" attempt=1
 	local stagedir status=0
+	local -a as_gh_user=(sudo -H -u "$GH_USER" --)
 
+	if ! command -v sudo >/dev/null 2>&1; then return 1; fi
 	if ! command -v gh >/dev/null 2>&1; then return 1; fi
 	if ! command -v git >/dev/null 2>&1; then return 1; fi
-	[ -f "${GH_CONFIG_DIR}/hosts.yml" ] || return 1
-	run_as_gh_user env \
-		GH_CONFIG_DIR="$GH_CONFIG_DIR" \
-		GH_HOST="$GH_HOST" \
-		gh auth status --hostname "$GH_HOST" \
+	"${as_gh_user[@]}" gh auth status --hostname "$GH_HOST" \
 		>/dev/null 2>&1 || return 1
 
-	prepare_git_stage || {
+	if ! prepare_git_stage ||
+		! chmod 0711 "$GIT_STAGE" ||
+		! chown -- "$GH_USER" "$GIT_STAGE/fetch"; then
 		finish_git_stage
 		return 1
-	}
+	fi
 	stagedir="$GIT_STAGE/fetch/src"
 
 	while [ "$attempt" -le 5 ]; do
-		if run_as_gh_user env \
-			GH_CONFIG_DIR="$GH_CONFIG_DIR" \
-			GH_HOST="$GH_HOST" \
+		if "${as_gh_user[@]}" env GH_HOST="$GH_HOST" \
 			gh repo clone "$repo_slug" \
 			"$stagedir" -- --branch "$BRANCH" \
 			--single-branch --depth 1 \
@@ -513,7 +445,7 @@ sync_with_gh_cli() {
 		return 1
 	fi
 
-	fetch_lfs_files "$stagedir" || :
+	fetch_lfs_files "$stagedir" "${as_gh_user[@]}" || :
 	publish_git_snapshot || status=$?
 	finish_git_stage || return 1
 	[ "$status" -eq 0 ] || return "$status"
@@ -524,7 +456,7 @@ sync_with_gh_cli() {
 ############
 # Git sync #
 ############
-# Clone the configured HTTPS remote as GH_USER without reading the live tree.
+# Clone the configured HTTPS remote without reading the live tree.
 sync_with_git() {
 	local origin_url stagedir status=0
 	command -v git >/dev/null 2>&1 || return 1
@@ -534,7 +466,7 @@ sync_with_git() {
 		return 1
 	}
 	stagedir="$GIT_STAGE/fetch/src"
-	if ! run_as_gh_user git clone --branch "$BRANCH" --single-branch --depth 1 \
+	if ! git clone --branch "$BRANCH" --single-branch --depth 1 \
 		-- "$origin_url" "$stagedir" >/dev/null 2>&1; then
 		finish_git_stage
 		return 1
@@ -790,9 +722,12 @@ main() {
 		exit 1
 	}
 	if [ "$ATOMIC_DEPLOY" -eq 1 ]; then check_atomic_target || exit 1; fi
-	require_root
+	if [ "$(id -u)" -ne 0 ]; then
+		error "This script must be run as root."
+		exit 1
+	fi
 	log "----------------------------------------"
-	log "Sync started (user: $GH_USER)"
+	log "Sync started (user: $(id -un))"
 
 	[ -d "$WWW_DIR" ] || {
 		error "$WWW_DIR does not exist."

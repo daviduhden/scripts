@@ -8,6 +8,7 @@ if (set -o pipefail) >/dev/null 2>&1; then
 	set -o pipefail
 fi
 
+# Run as root for publication. Downloads use the invoking account.
 # Deploy the public tree of the configured GitHub repository. Stage the
 # checkout or ZIP outside the document root and filter repository-only
 # files before publication. A sibling lock serializes deployments.
@@ -148,9 +149,9 @@ fetch_lfs_files() {
 		warn "git-lfs not installed; LFS files will not be downloaded."
 		return 1
 	fi
-	if run_as_gh_user test -d "$dir/.git"; then
+	if test -d "$dir/.git"; then
 		log "Fetching Git LFS files in $dir..."
-		run_as_gh_user git -C "$dir" lfs pull >/dev/null 2>&1 ||
+		git -C "$dir" lfs pull >/dev/null 2>&1 ||
 			warn "git lfs pull failed in $dir"
 	fi
 }
@@ -158,53 +159,9 @@ fetch_lfs_files() {
 ##########################
 # GitHub CLI user/config #
 ##########################
-# Deploy account and repository. Git requires a non-root GH_USER
-# because that account owns the GitHub credentials in GH_CONFIG_DIR. The
-# home directory is resolved from the password database when possible.
-typeset GH_USER GH_HOST REPO_SLUG GH_HOME GH_CONFIG_DIR
-GH_USER="${GH_USER:-user}"
+# Use the invoking account's normal Git and GitHub CLI credentials.
 GH_HOST="${GH_HOST:-github.com}"
 REPO_SLUG="${REPO_SLUG:-daviduhden/cypherpunk-handbook}"
-
-if command -v getent >/dev/null 2>&1; then
-	GH_HOME="$(getent passwd "$GH_USER" | awk -F: '{print $6}')"
-else
-	# OpenBSD has no getent(1). Read the passwd database directly so
-	# root resolves to /root instead of the /home/root guess.
-	GH_HOME="$(awk -F: -v user="$GH_USER" \
-		'$1 == user { print $6; exit }' /etc/passwd)"
-	# If the lookup returns nothing, use the conventional /home/<user>
-	# path.
-	[ -n "$GH_HOME" ] || GH_HOME="/home/$GH_USER"
-fi
-if [ -z "$GH_HOME" ]; then
-	error "Cannot determine the home directory for user '$GH_USER'."
-	exit 1
-fi
-
-# gh reads its hosts.yml and token from here; the path is passed explicitly
-# to every gh invocation instead of relying on the elevated user's default
-# HOME.
-GH_CONFIG_DIR="${GH_HOME}/.config/gh"
-
-# Run a command as the account that owns the gh credentials. doas -u is
-# preferred; without doas, su - gives a login shell and the command string is
-# assembled with each argument single-quoted.
-run_as_gh_user() {
-	if command -v doas >/dev/null 2>&1; then
-		doas -u "$GH_USER" "$@"
-	else
-		# OpenBSD ksh's print builtin has no printf-style %q,
-		# so build the su command string with portable sed-based
-		# single-quote escaping and print -r --.
-		typeset i cmdstr=""
-		for i in "$@"; do
-			cmdstr="${cmdstr} '$(print -r -- "$i" |
-				sed "s/'/'\\\\''/g")'"
-		done
-		su - "$GH_USER" -c "$cmdstr"
-	fi
-}
 
 # A static site should not publish symbolic links: a symlink to a local file
 # can expose that file if the web server follows links.
@@ -219,18 +176,8 @@ reject_source_symlinks() {
 }
 
 prepare_git_stage() {
-	typeset uid
-	uid=$(id -u "$GH_USER") || return 1
-	if [ "$uid" -eq 0 ]; then
-		warn 'Git downloads require a non-root GH_USER. Trying the ZIP fallback.'
-		return 1
-	fi
 	GIT_STAGE=$(mktemp -d "/tmp/site-sync.XXXXXX") || return 1
-	# The fetch account can enter its own child but cannot replace its
-	# root-owned parent or see the separate captured archive.
-	chmod 0711 "$GIT_STAGE" || return 1
-	mkdir -m 0700 "$GIT_STAGE/fetch" || return 1
-	chown "$uid" "$GIT_STAGE/fetch"
+	mkdir -m 0700 "$GIT_STAGE/fetch"
 }
 
 finish_git_stage() {
@@ -259,10 +206,9 @@ check_deployment_tree() {
 publish_git_snapshot() {
 	typeset snapshot="$GIT_STAGE/snapshot"
 	mkdir -m 0700 "$snapshot" || return 1
-	# Capture as the account that can read this mutable checkout. Never
-	# traverse its files or interpret its Git configuration as root.
+	# Capture the private checkout and validate the snapshot before publication.
 	(ulimit -f 2097152 &&
-		run_as_gh_user tar -czf - -C "$GIT_STAGE/fetch" src) \
+		tar -czf - -C "$GIT_STAGE/fetch" src) \
 		>"$snapshot/site.tgz" || return 1
 	mkdir -m 0700 "$snapshot/tree" || return 1
 	perl "$SNAPSHOT_HELPER" tar-extract-all "$snapshot/site.tgz" \
@@ -419,7 +365,7 @@ stage_from_source() {
 # Main configuration #
 ######################
 # Deployment target. The script takes no arguments, so change these values
-# here (or override GH_USER, GH_HOST, and REPO_SLUG in the environment) to
+# here (or override GH_HOST and REPO_SLUG in the environment) to
 # deploy a different site or service.
 typeset WWW_DIR BRANCH SERVICE_NAME OWNER_USER
 typeset OWNER_GROUP WWW_HOST ZIP_URL LOCKDIR
@@ -444,10 +390,7 @@ sync_with_gh_cli() {
 
 	if ! command -v gh >/dev/null 2>&1; then return 1; fi
 	if ! command -v git >/dev/null 2>&1; then return 1; fi
-	[ -f "${GH_CONFIG_DIR}/hosts.yml" ] || return 1
-	run_as_gh_user env GH_CONFIG_DIR="$GH_CONFIG_DIR" \
-		GH_HOST="$GH_HOST" \
-		gh auth status --hostname "$GH_HOST" \
+	gh auth status --hostname "$GH_HOST" \
 		>/dev/null 2>&1 || return 1
 
 	prepare_git_stage || {
@@ -458,9 +401,7 @@ sync_with_gh_cli() {
 
 	# Retry a failed clone up to five times before giving up.
 	while [ "$attempt" -le 5 ]; do
-		if run_as_gh_user env \
-			GH_CONFIG_DIR="$GH_CONFIG_DIR" \
-			GH_HOST="$GH_HOST" \
+		if GH_HOST="$GH_HOST" \
 			gh repo clone "$repo_slug" "$stagedir" \
 			-- --branch "$BRANCH" --single-branch \
 			>/dev/null 2>&1; then
@@ -486,7 +427,7 @@ sync_with_gh_cli() {
 ############
 # Git sync #
 ############
-# Clone the configured HTTPS remote as GH_USER without reading the live tree.
+# Clone the configured HTTPS remote without reading the live tree.
 sync_with_git() {
 	typeset origin_url stagedir status=0
 	command -v git >/dev/null 2>&1 || return 1
@@ -496,8 +437,9 @@ sync_with_git() {
 		return 1
 	}
 	stagedir="$GIT_STAGE/fetch/src"
-	if ! run_as_gh_user git clone --branch "$BRANCH" --single-branch \
+	if ! git clone --branch "$BRANCH" --single-branch \
 		-- "$origin_url" "$stagedir" >/dev/null 2>&1; then
+		warn "HTTPS Git clone failed. Check outbound HTTPS for the invoking account."
 		finish_git_stage
 		return 1
 	fi
@@ -738,7 +680,7 @@ main() {
 	}
 	if [ "$ATOMIC_DEPLOY" -eq 1 ]; then check_atomic_target || exit 1; fi
 	log "----------------------------------------"
-	log "Sync started (user: $GH_USER)"
+	log "Sync started (user: $(id -un))"
 
 	# Deployment writes under /var/www, changes ownership, and restarts
 	# httpd, so it must run as root.

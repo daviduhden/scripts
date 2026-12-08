@@ -318,8 +318,10 @@ documentation](https://github.com/xerj-org/xerj/blob/main/docs/PACKAGING_DEBIAN.
 
 ## Website publication modes
 
-Both Git download methods and Git LFS run as the configured non-root
-`GH_USER`. The configured `GH_HOST` and `REPO_SLUG` select the source.
+Run the publisher explicitly as root. The preferred `gh` path and its Git
+LFS fetch use the credentials of `GH_USER` (default `admin`). The direct
+HTTPS Git and ZIP fallbacks and publication use the invoking account.
+`GH_HOST` and `REPO_SLUG` select the source.
 Publication uses a separately captured, validated snapshot. The document
 tree must be root-owned, contain only regular files and directories, and
 deny write access to the web-service account. Keep application data that

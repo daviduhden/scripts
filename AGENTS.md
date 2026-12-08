@@ -257,8 +257,9 @@ pwsh -NoProfile -File .\windows\test-format\tests\run-tests.ps1
 - Website sync stages a repository checkout outside the document root. Debian
   uses a shallow clone under `/var/tmp` and excludes `src/.git` before making
   the publication snapshot so Git and LFS metadata do not consume its budget.
-  OpenBSD defaults to the unprivileged GitHub account `user`. Operators can
-  override it through `GH_USER` when deploying on another host.
+  Invoke either publisher explicitly as root. Debian uses `GH_USER` (default
+  `admin`) for `gh` and its LFS checkout. Debian fallbacks and all OpenBSD
+  methods use the invoking account. Keep ZIP as the last source method.
   Both implementations filter known GitHub/agent documentation, VCS metadata, development
   settings, tests, and caches before copying. Both implementations also remove
   only those known stale internal paths from the existing document root;
