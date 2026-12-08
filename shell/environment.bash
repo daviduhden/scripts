@@ -4,7 +4,19 @@
 
 # Load the shared Linuxbrew environment when present.
 if [ -x /home/linuxbrew/.linuxbrew/bin/brew ]; then
-	eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+	export HOMEBREW_PREFIX=/home/linuxbrew/.linuxbrew
+	export HOMEBREW_CELLAR="$HOMEBREW_PREFIX/Cellar"
+	export HOMEBREW_REPOSITORY="$HOMEBREW_PREFIX/Homebrew"
+
+	case ${PATH-} in
+	"$HOMEBREW_PREFIX/bin:$HOMEBREW_PREFIX/sbin" | "$HOMEBREW_PREFIX/bin:$HOMEBREW_PREFIX/sbin:"*) ;;
+	*) export PATH="$HOMEBREW_PREFIX/bin:$HOMEBREW_PREFIX/sbin${PATH+:$PATH}" ;;
+	esac
+	if [ -n "${MANPATH-}" ]; then
+		MANPATH="${MANPATH%"${MANPATH##*[!:]}"}"
+		export MANPATH=":${MANPATH#"${MANPATH%%[!:]*}"}"
+	fi
+	export INFOPATH="$HOMEBREW_PREFIX/share/info:${INFOPATH:-}"
 
 	# Prefer Homebrew OpenSSH, GnuPG and Git via their formula bin directories.
 	export PATH="$HOMEBREW_PREFIX/opt/openssh/bin:$HOMEBREW_PREFIX/opt/gnupg/bin:$HOMEBREW_PREFIX/opt/git/bin:$PATH"
