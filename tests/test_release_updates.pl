@@ -124,6 +124,47 @@ subtest 'release helper parses JSON without inline Perl' => sub {
     );
 };
 
+subtest 'SimpleXMQ uses numeric tags from every release page' => sub {
+    my $root = new_tempdir('simplexmq-pages-');
+    my @cmd =
+      ( $^X, "$ROOT/scripts/release-verify.pl", 'json-simplexmq-release' );
+    my @pages = ( "$root/page-one", "$root/page-two" );
+    write_file(
+        $pages[0],
+        JSON::PP->new->pretty->encode(
+            [
+                { tag_name => 'v7.9.0' },
+                { tag_name => 'v9.0.0-beta.1' },
+                { tag_name => 'v10.0.0', draft => 1 },
+            ]
+        )
+    );
+    write_file(
+        $pages[1],
+        JSON::PP->new->pretty->encode(
+            [
+                { tag_name => 'v7.10.0', prerelease => 1 },
+                { tag_name => 'v11.0.0', name       => 'Experimental release' },
+                { tag_name => 'v12.0.0-rc.1' },
+            ]
+        )
+    );
+    my $result = run_command( cmd => [ @cmd, '--', @pages ] );
+    is( $result->{returncode}, 0, 'all pages are accepted' );
+    is( decode_json( $result->{stdout} )->{tag_name},
+        'v7.10.0', 'numeric prerelease wins by semantic version' );
+    $result = run_command( cmd => [ @cmd, 'v7.9.0', '--', @pages ] );
+    is( decode_json( $result->{stdout} )->{tag_name},
+        'v7.9.0', 'explicit eligible tag is honored' );
+    $result = run_command( cmd => [ @cmd, 'v9.0.0-beta.1', '--', @pages ] );
+    isnt( $result->{returncode}, 0,
+        'an explicitly requested beta is rejected' );
+    write_file( $pages[1], '{"message":"API error"}' );
+    $result = run_command( cmd => [ @cmd, '--', @pages ] );
+    isnt( $result->{returncode}, 0,
+        'an invalid later page prevents selection' );
+};
+
 subtest 'release helper handles USTAR paths and enforces byte limits' => sub {
     my $root = new_tempdir('release-ustar-');
     my $name = 'release/' . ( 'x' x 98 ) . '/tool';

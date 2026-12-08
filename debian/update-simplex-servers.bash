@@ -13,6 +13,7 @@ readonly CHAT_REPO=https://github.com/simplex-chat/simplex-chat
 readonly BIN_DIR=/usr/local/bin UNIT_DIR=/etc/systemd/system
 readonly TOR_CONFIG=/etc/tor/torrc TOR_DATA=/var/lib/tor
 readonly TOR_UNIT=tor@default.service
+readonly APACHE_PUBLISH_UNIT=simplex-site-refresh.service
 readonly XFTP_STORAGE=/srv/xftp
 readonly RELAY_DATA=/var/opt/simplex-relay
 WORK=''
@@ -59,6 +60,11 @@ Options:
   --setup-dual FQDN       Initialize SMP/XFTP with public and onion addresses.
                           Tor modes install Tor from APT if needed.
                           All setup modes start and enable the selected units.
+  --build-master    Build the current master commit for existing SMP/XFTP and
+                    publish the generated Apache pages after activation.
+  --build-only      With --build-master, build and verify without activation.
+  --check           Compare installed binaries with verified release metadata.
+  --refresh-apache  Publish the generated pages on an existing VPS3 deployment.
   --version TAG     Select a stable vX.Y.Z release for SMP/XFTP or chat-relay.
                     WebRTC follows the configured APT repositories.
   -h, --help        Show this help message and exit.
@@ -78,7 +84,8 @@ cleanup() {
 	if [[ -n $INIT_STAGE ]]; then rm -rf -- "$INIT_STAGE"; fi
 	if [[ -n $WORK ]]; then
 		rm -f -- "$WORK/release.json" "$WORK/download" "$WORK/tor-block" \
-			"$WORK/network-policy" "$WORK/init.log"
+			"$WORK/network-policy" "$WORK/init.log" "$WORK/release-headers" \
+			"$WORK"/release-page.* "$WORK/smp-server" "$WORK/xftp-server"
 		rmdir -- "$WORK"
 	fi
 }
@@ -323,7 +330,7 @@ TCP
 
 fetch() {
 	curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 \
-		--connect-timeout 15 --max-time 300 --retry 2 "$1" -o "$2"
+		--connect-timeout 15 --max-time 300 --retry 2 "${@:3}" "$1" -o "$2"
 }
 
 prepare_directory() {
@@ -421,10 +428,63 @@ update_coturn() {
 	fi
 }
 
+# Existing deployments can keep root-owned configuration, custom units and drop-ins.
+replace_simplexmq() {
+	local binary=$1 config=$2 state=$3 unit=$4 ini=${5:-} commit=${6:-}
+	local backup needed available directory active=0
+	if [[ -n $ini ]]; then
+		[[ -f $ini && ! -L $ini ]] || error "Unexpected INI path: $ini"
+		CONFIG_PENDING=$(mktemp "$config.source-code.XXXXXXXX")
+		cp -a -- "$ini" "$CONFIG_PENDING"
+		# Preserve custom source locations, but keep upstream commit links current.
+		sed -Ei "s|^([[:space:]]*source_code[[:space:]]*=[[:space:]]*)https://github[.]com/simplex-chat/simplexmq/tree/[[:xdigit:]]{7,40}[[:space:]]*$|\1$REPO/tree/$commit|" "$CONFIG_PENDING"
+	fi
+	for directory in "$config" "$state"; do
+		[[ -d $directory && ! -L $directory ]] || error "Unexpected state or configuration directory: $directory"
+	done
+	needed=$(du -sb -- "$config" "$state" | awk '{total += $1} END {printf "%.0f", total}')
+	available=$(df -B1 --output=avail /root | tail -n 1)
+	((available >= needed + 536870912)) || error "Insufficient space for $unit recovery snapshot"
+	backup=$(mktemp -d "/root/simplex-$unit.XXXXXXXX")
+	cp -a -- "$binary" "$backup/binary"
+	if systemctl is-active --quiet "$unit"; then
+		active=1
+		if ! systemctl stop "$unit" || [[ $(systemctl show -p Result --value "$unit") != success ]]; then
+			systemctl start "$unit"
+			error "Could not stop $unit cleanly"
+		fi
+	fi
+	if ! cp -a -- "$config" "$state" "$backup/"; then
+		if ((active)); then systemctl start "$unit"; fi
+		error "Could not snapshot $unit; recovery directory: $backup"
+	fi
+	if [[ -n $ini ]]; then
+		if ! mv -Tf -- "$CONFIG_PENDING" "$ini"; then
+			if ((active)); then systemctl start "$unit"; fi
+			error "Could not update the source link for $unit"
+		fi
+		CONFIG_PENDING=''
+	fi
+	if ! mv -Tf -- "$PENDING" "$binary"; then
+		if [[ -n $ini ]]; then cp -a -- "$backup/${config##*/}/${ini##*/}" "$ini"; fi
+		if ((active)); then systemctl start "$unit"; fi
+		error "Could not replace $unit; recovery directory: $backup"
+	fi
+	PENDING=''
+	log "Recovery snapshot retained at $backup"
+	if ((active)); then
+		# A candidate can change persisted state as soon as it starts.
+		if ! systemctl start "$unit" || ! sleep 2 || ! systemctl is-active --quiet "$unit"; then
+			systemctl stop "$unit"
+			error "$unit stopped after failed activation; review state compatibility before restoring $backup"
+		fi
+	fi
+}
+
 publish_server() {
-	local server=$1 tag=$2 arch=$3 helper=$4 repo=$5 network=$6 public_host=$7
+	local server=$1 tag=$2 arch=$3 helper=$4 repo=$5 network=$6 public_host=$7 check=$8
 	local name="$1-server" unit_name="$1-server" account=$1 data=simplex asset url digest actual banner
-	local binary unit uid gid active=0 same=0 mode target options
+	local binary unit uid gid active=0 same=0 mode target options existing=0 current available
 	asset="$name-ubuntu-24_04-$arch"
 	case "$server" in
 	xftp) data=simplex-xftp ;;
@@ -451,6 +511,19 @@ publish_server() {
 			(((8#$mode & 022) == 0)) || error "Destination is writable by others: $target"
 		fi
 	done
+	if ((check)); then
+		if [[ ! -f $binary ]]; then
+			log "$name is not installed; selected release: $tag"
+		else
+			actual=$(sha256sum -- "$binary")
+			if [[ ${actual%% *} == "${digest#sha256:}" ]]; then
+				log "$name already matches $tag"
+			else
+				log "$name differs from the verified $tag binary"
+			fi
+		fi
+		return
+	fi
 	if [[ -n $network && -f $unit ]]; then
 		write_unit "$server" "$account" "$name" | cmp -s "$unit" ||
 			error "Use the existing unit to configure $name manually: $unit"
@@ -458,6 +531,26 @@ publish_server() {
 	if [[ -f $binary ]]; then
 		actual=$(sha256sum -- "$binary")
 		if [[ ${actual%% *} == "${digest#sha256:}" ]]; then same=1; fi
+	fi
+	if [[ $server != chat-relay && -z $network && -f $binary && -f $unit ]]; then
+		existing=1
+		if ((same)); then
+			log "$name already matches $tag"
+			return
+		fi
+		current=$(timeout 15s runuser -u nobody -- "$binary" --version | sed -nE '1s/.* v([0-9]+\.[0-9]+\.[0-9]+)(\.[0-9]+)? .*/\1/p')
+		[[ -n $current ]] || error "Could not determine installed version of $name"
+		dpkg --compare-versions "$current" le "${tag#v}" || error "Refusing to downgrade $name"
+		for target in "$WORK" "$BIN_DIR"; do
+			available=$(df -B1 --output=avail "$target" | tail -n 1)
+			((available >= 536870912)) || error "Insufficient space to stage $name at $target"
+		done
+		if [[ $server == smp ]] && dpkg --compare-versions "${tag#v}" ge 7.1.0; then
+			if [[ -d /var/opt/simplex/messages ]] ||
+				grep -Eq '^[[:space:]]*store_(queues|messages)[[:space:]]*=[[:space:]]*(journal|database)' /etc/opt/simplex/smp-server.ini; then
+				error 'SMP requires a separate storage migration before this update'
+			fi
+		fi
 	fi
 	if ((same == 0)); then
 		fetch "$url" "$WORK/download" || error "Download failed for $asset"
@@ -475,6 +568,13 @@ publish_server() {
 			[[ $options == *--relay* && $options == *--headless* ]] ||
 				error "$tag does not support headless chat relays"
 		fi
+	fi
+	if ((existing)); then
+		chown --reference="$binary" "$PENDING"
+		chmod --reference="$binary" "$PENDING"
+		replace_simplexmq "$binary" "/etc/opt/$data" "/var/opt/$data" "$unit_name.service"
+		log "$name $tag installed at $binary"
+		return
 	fi
 	if ! id "$account" >/dev/null 2>&1; then
 		useradd --system --user-group --no-create-home --shell /usr/sbin/nologin "$account"
@@ -538,7 +638,156 @@ publish_server() {
 	if [[ -n $network ]]; then setup_server "$server" "/etc/opt/$data" "/var/opt/$data" "$uid" "$gid" "$network" "$public_host"; fi
 }
 
+# SimpleX renders the static site at startup. Wait for the selected release
+# before asking the existing publisher to copy its allowlisted files to Apache.
+refresh_apache() {
+	local server=$1 version=${2#v} commit=${3:-} data=simplex attempt page
+	if [[ $server == xftp ]]; then data=simplex-xftp; fi
+	page=/var/opt/$data/www/index.html
+	for ((attempt = 0; attempt < 15; attempt++)); do
+		systemctl is-active --quiet "$server-server.service" || error "$server-server is not active"
+		if grep -Eq -- "<td>${version//./[.]}([.][0-9]+)? / " "$page" 2>/dev/null &&
+			{ [[ -z $commit ]] || grep -Fq -- "$commit" "$page"; }; then
+			systemctl start "$APACHE_PUBLISH_UNIT" ||
+				error "Apache publication failed; inspect journalctl -u $APACHE_PUBLISH_UNIT"
+			log "Published generated SimpleX pages for Apache after checking $server-server"
+			return
+		fi
+		sleep 1
+	done
+	error "The generated $server-server page does not show $version"
+}
+
+# The compiler and upstream build hooks run with a transient, unprivileged
+# identity. Keep services running during the build and cap its resource use.
+build_master() {
+	local build_only=$1 commit remote_ref server binary data ini artifact banner version
+	local build_dir=/var/lib/private/simplexmq-build
+	local -a servers=("${@:2}") targets=() updates=()
+	local -A versions=()
+
+	command -v git >/dev/null || apt-get -y --no-install-recommends --no-remove install git
+	read -r commit remote_ref < <(timeout 60s git -C / ls-remote --exit-code "$REPO.git" refs/heads/master) ||
+		error 'Could not resolve SimpleXMQ master'
+	[[ $commit =~ ^[0-9a-f]{40}$ && $remote_ref == refs/heads/master ]] ||
+		error 'Unexpected SimpleXMQ master reference'
+	for server in "${servers[@]}"; do
+		binary=$BIN_DIR/$server-server
+		banner=$(timeout 15s runuser -u nobody -- "$binary" --version) ||
+			error "Could not determine the installed build of $server-server"
+		if [[ $banner == *" / ${commit:0:7}" ]]; then
+			version=$(sed -nE '1s/.* v([0-9]+([.][0-9]+){2,3}) .*/\1/p' <<<"$banner")
+			[[ -n $version ]] || error "Unexpected version banner for $server-server"
+			if ((!build_only)); then refresh_apache "$server" "$version" "$commit"; fi
+		else
+			targets+=("exe:$server-server")
+			updates+=("$server")
+		fi
+	done
+	if ((${#targets[@]} == 0)); then
+		log "Selected binaries already match master at $commit"
+		return
+	fi
+
+	(( $(df -B1 --output=avail /var/lib | tail -n 1) >= 10737418240 )) ||
+		error 'SimpleXMQ source builds require at least 10 GiB of free space'
+	export DEBIAN_FRONTEND=noninteractive
+	apt-get -y --no-install-recommends --no-upgrade --no-remove install \
+		ca-certificates git build-essential ghc cabal-install pkg-config libffi-dev \
+		libgmp-dev libncurses-dev zlib1g-dev libnuma-dev libssl-dev
+	# shellcheck disable=SC2016 # The transient service expands its own environment.
+	systemd-run --unit=simplexmq-build --wait --collect --expand-environment=no \
+		--property=DynamicUser=yes --property=StateDirectory=simplexmq-build \
+		--property=ProtectSystem=strict --property=ProtectHome=yes \
+		--property=ExecPaths=/var/lib/simplexmq-build \
+		--property=PrivateTmp=yes --property=PrivateDevices=yes \
+		--property=MemoryHigh=880M --property=MemoryMax=950M \
+		--property=CPUQuota=100% --property=CPUWeight=10 --property=TasksMax=96 --property=Nice=15 \
+		--property=RuntimeMaxSec=3h /bin/bash -euo pipefail -c '
+			export HOME="$STATE_DIRECTORY" CABAL_DIR="$STATE_DIRECTORY/cabal" LC_ALL=C
+			# Keep compiler temporaries on disk with the build state.
+			export TMPDIR="$STATE_DIRECTORY/tmp"
+			mkdir -p "$TMPDIR"
+			cd "$STATE_DIRECTORY"
+			repo=$1 commit=$2
+			shift 2
+			if [[ ! -d src/.git ]]; then git init -q src; fi
+			cd src
+			git fetch --no-tags --depth=1 "$repo" "$commit"
+			git checkout --detach "$commit"
+			git submodule update --init --recursive --depth 1
+			# Use the exact dependency and gitlink from upstream. A recursive
+			# clone pulls legacy SQLCipher history rejected by Kicksecure.
+			sqlcipher_repo=https://github.com/simplex-chat/direct-sqlcipher.git
+			sqlcipher_dep="$STATE_DIRECTORY/direct-sqlcipher"
+			if [[ ! -d $sqlcipher_dep/.git ]]; then git init -q "$sqlcipher_dep"; fi
+			dependency=$(sed -n "/location:.*direct-sqlcipher[.]git/{n;s/^[[:space:]]*tag:[[:space:]]*//;p;}" cabal.project)
+			[[ $dependency =~ ^[0-9a-f]{40}$ ]]
+			git -C "$sqlcipher_dep" fetch --no-tags --depth=1 "$sqlcipher_repo" "$dependency"
+			git -C "$sqlcipher_dep" checkout --detach "$dependency"
+			gitlink=$(git -C "$sqlcipher_dep" rev-parse HEAD:sqlcipher)
+			[[ $gitlink =~ ^[0-9a-f]{40}$ ]]
+			[[ -d $sqlcipher_dep/sqlcipher/.git ]] || git init -q "$sqlcipher_dep/sqlcipher"
+			git -C "$sqlcipher_dep/sqlcipher" fetch --no-tags --depth=1 https://github.com/sqlcipher/sqlcipher.git "$gitlink"
+			git -C "$sqlcipher_dep/sqlcipher" checkout --detach "$gitlink"
+			sed -E "/^packages: [.]$/s|$| ../direct-sqlcipher|; /^source-repository-package$/ {N; N; /location: https:\/\/github[.]com\/simplex-chat\/direct-sqlcipher[.]git$/ {N; d;};}" \
+				cabal.project >cabal.project.build
+			grep -Fxq "packages: . ../direct-sqlcipher" cabal.project.build
+			if [[ ! -f $CABAL_DIR/config ]]; then cabal user-config init; fi
+			sed -i "s|http://hackage.haskell.org/|https://hackage.haskell.org/|" "$CABAL_DIR/config"
+			cabal update --project-file=cabal.project.build
+			# Limit GHC heap growth without passing RTS flags to build probes.
+			mkdir -p "$STATE_DIRECTORY/bin"
+			printf "%s\n" "#!/bin/sh" "exec /usr/bin/ghc +RTS -A4m -F1.2 -M700m -RTS \"\$@\"" \
+				>"$STATE_DIRECTORY/bin/ghc"
+			chmod 0755 "$STATE_DIRECTORY/bin/ghc"
+			cabal build --project-file=cabal.project.build --with-compiler="$STATE_DIRECTORY/bin/ghc" \
+				-j1 --disable-optimization "$@"
+			for target in "$@"; do
+				binary=$(cabal list-bin --project-file=cabal.project.build --with-compiler="$STATE_DIRECTORY/bin/ghc" --disable-optimization "$target")
+				install -m 0755 "$binary" "$STATE_DIRECTORY/${target#exe:}"
+			done
+		' build "$REPO.git" "$commit" "${targets[@]}" ||
+		error 'Master build failed; see journalctl -u simplexmq-build.service'
+
+	# Validate every artifact before stopping either service.
+	for server in "${updates[@]}"; do
+		artifact=$build_dir/$server-server
+		[[ -f $artifact && ! -L $artifact ]] || error "Missing build artifact for $server-server"
+		install -m 0755 -- "$artifact" "$WORK/$server-server"
+		chmod 0711 "$WORK"
+		banner=$(timeout 15s runuser -u nobody -- "$WORK/$server-server" --version) ||
+			error "Could not run the built $server-server"
+		[[ $banner == *" / ${commit:0:7}" ]] || error "Build commit mismatch for $server-server"
+		version=$(sed -nE '1s/.* v([0-9]+([.][0-9]+){2,3}) .*/\1/p' <<<"$banner")
+		[[ -n $version ]] || error "Unexpected version banner for $server-server"
+		versions[$server]=$version
+	done
+	if ((build_only)); then
+		log "Built and verified SimpleXMQ $commit"
+		return
+	fi
+
+	for server in "${updates[@]}"; do
+		binary=$BIN_DIR/$server-server
+		data=simplex ini=smp-server.ini
+		if [[ $server == xftp ]]; then data=simplex-xftp ini=file-server.ini; fi
+		# This deployment path has only been reviewed for the in-memory SMP store.
+		if [[ $server == smp ]] && { [[ -d /var/opt/simplex/messages ]] ||
+			grep -Eq '^[[:space:]]*store_(queues|messages)[[:space:]]*=[[:space:]]*(journal|database)' "/etc/opt/$data/$ini"; }; then
+			error 'SMP requires a separate storage migration review'
+		fi
+		PENDING=$(mktemp "$BIN_DIR/.$server-server.XXXXXXXX")
+		install -- "$WORK/$server-server" "$PENDING"
+		chown --reference="$binary" "$PENDING"
+		chmod --reference="$binary" "$PENDING"
+		replace_simplexmq "$binary" "/etc/opt/$data" "/var/opt/$data" "$server-server.service" "/etc/opt/$data/$ini" "$commit"
+		refresh_apache "$server" "${versions[$server]}" "$commit"
+	done
+}
+
 main() {
+	local page=1 refresh=0 check=0 master=0 build_only=0
 	local selection=${1:-} requested='' network='' public_host='' endpoint tag arch script_dir helper command_name server
 	local repo=$REPO label='[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?'
 	local -a arguments=("$@") servers packages=()
@@ -568,6 +817,10 @@ main() {
 				shift
 			fi
 			;;
+		--build-master) master=1 ;;
+		--build-only) build_only=1 ;;
+		--check) check=1 ;;
+		--refresh-apache) refresh=1 ;;
 		--version)
 			if [[ -n $requested || ! ${2:-} =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
 				usage >&2
@@ -594,6 +847,22 @@ main() {
 		error 'WebRTC follows APT; --version applies to SimpleX binaries only'
 	fi
 
+	if ((build_only && !master)); then error '--build-only requires --build-master'; fi
+	if ((master)); then
+		if ((check)) || [[ -n $network || -n $requested || $selection == chat-relay || $selection == webrtc ]]; then
+			error '--build-master applies only to existing SMP and XFTP deployments'
+		fi
+		if ((!build_only)); then refresh=1; fi
+	fi
+
+	if ((refresh)) && [[ -n $network || $selection == chat-relay || $selection == webrtc ]]; then
+		error '--refresh-apache applies only to existing SMP and XFTP deployments'
+	fi
+
+	if ((check)) && { ((refresh)) || [[ -n $network || $selection == webrtc ]]; }; then
+		error '--check applies to SimpleX binaries and cannot be combined with setup or publication'
+	fi
+
 	# shellcheck disable=SC1091 # System-provided distribution metadata.
 	source /etc/os-release
 	if [[ ${ID:-} != debian || ! ${VERSION_ID:-} =~ ^[0-9]+$ ]] || ((VERSION_ID < 13)); then
@@ -604,22 +873,45 @@ main() {
 	arm64) arch=aarch64 ;;
 	*) error 'Supported Debian architectures are amd64 and arm64' ;;
 	esac
-	if ((EUID != 0)); then
+	if ((!check && EUID != 0)); then
 		exec /usr/bin/sudo -- /bin/bash "$(readlink -f -- "${BASH_SOURCE[0]}")" "${arguments[@]}"
 	fi
 	umask 077
-	require_cmd flock
-	exec 9>/run/update-simplex-servers.lock
-	flock -n 9 || error 'Another SimpleX update is running'
 	trap cleanup EXIT
 	trap 'exit 1' HUP INT TERM
-	if [[ $selection == webrtc ]]; then
-		update_coturn
+	if ((check)); then
+		for command_name in curl perl sha256sum; do
+			command -v "$command_name" >/dev/null || error "Missing command: $command_name"
+		done
+	else
+		require_cmd flock
+		exec 9>/run/update-simplex-servers.lock
+		flock -n 9 || error 'Another SimpleX update is running'
+		exec 8>/run/lock/simplex-update.lock
+		flock -n 8 || error 'Another SimpleX update is running'
+		if [[ $selection == webrtc ]]; then
+			update_coturn
+			return
+		fi
+		for command_name in curl perl sha256sum systemctl useradd runuser timeout; do
+			require_cmd "$command_name"
+		done
+	fi
+	if ((refresh)); then
+		[[ $(systemctl show -p LoadState --value "$APACHE_PUBLISH_UNIT") == loaded ]] ||
+			error "Missing Apache publication unit: $APACHE_PUBLISH_UNIT"
+		for server in "${servers[@]}"; do
+			if [[ ! -f $BIN_DIR/$server-server || ! -f $UNIT_DIR/$server-server.service ]] ||
+				! systemctl is-active --quiet "$server-server.service"; then
+				error "Expected an existing active $server-server installation"
+			fi
+		done
+	fi
+	if ((master)); then
+		WORK=$(mktemp -d /tmp/update-simplex-servers.XXXXXXXX)
+		build_master "$build_only" "${servers[@]}"
 		return
 	fi
-	for command_name in curl perl sha256sum systemctl useradd runuser timeout; do
-		require_cmd "$command_name"
-	done
 	if [[ $network == tor ]]; then
 		[[ -f /sys/fs/cgroup/cgroup.controllers ]] || error 'systemd IP filtering requires cgroup v2'
 	fi
@@ -647,13 +939,30 @@ main() {
 	WORK=$(mktemp -d /tmp/update-simplex-servers.XXXXXXXX)
 
 	if [[ $selection == chat-relay ]]; then repo=$CHAT_REPO; fi
-	endpoint=https://api.github.com/repos/${repo#https://github.com/}/releases/latest
-	if [[ -n $requested ]]; then endpoint=${endpoint%/latest}/tags/$requested; fi
-	fetch "$endpoint" "$WORK/release.json" || error 'Could not fetch SimpleX release metadata'
+	endpoint=https://api.github.com/repos/${repo#https://github.com/}/releases
+	if [[ $selection == chat-relay ]]; then
+		if [[ -n $requested ]]; then endpoint+=/tags/$requested; else endpoint+=/latest; fi
+		fetch "$endpoint" "$WORK/release.json" || error 'Could not fetch SimpleX Chat release metadata'
+	else
+		while :; do
+			fetch "$endpoint?per_page=100&page=$page" "$WORK/release-page.$page" \
+				-D "$WORK/release-headers" || error "Could not fetch SimpleXMQ release page $page"
+			grep -Eiq '^link:.*rel="next"' "$WORK/release-headers" || break
+			((page < 100)) || error 'Unexpected number of SimpleXMQ release pages'
+			((page += 1))
+		done
+		local -a choose=(json-simplexmq-release)
+		if [[ -n $requested ]]; then choose+=("$requested"); fi
+		perl "$helper" "${choose[@]}" -- "$WORK"/release-page.* >"$WORK/release.json" ||
+			error 'Could not select an eligible SimpleXMQ release'
+	fi
 	tag=$(perl "$helper" json-tag <"$WORK/release.json") || error 'Invalid release metadata'
 	[[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && (-z $requested || $tag == "$requested") ]] ||
 		error 'Expected a stable SimpleX release tag'
-	for server in "${servers[@]}"; do publish_server "$server" "$tag" "$arch" "$helper" "$repo" "$network" "$public_host"; done
+	for server in "${servers[@]}"; do
+		publish_server "$server" "$tag" "$arch" "$helper" "$repo" "$network" "$public_host" "$check"
+		if ((refresh)); then refresh_apache "$server" "$tag"; fi
+	done
 }
 
 main "$@"

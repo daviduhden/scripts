@@ -75,7 +75,25 @@ and configuration matrix is in [docs/update-xerj.md](docs/update-xerj.md).
 
 `update-simplex-servers` tracks SimpleXMQ for `smp`, `xftp`, and `all`,
 and SimpleX Chat for `chat-relay`. Keep release assets and architecture
-spellings tied to their upstream repositories. The relay uses
+spellings tied to their upstream repositories. For SimpleXMQ, select numeric
+tags semantically across all GitHub release pages, including numeric tags
+marked prerelease, while excluding draft and development releases. Updates
+of an existing SMP/XFTP unit without setup options take a cold snapshot and
+preserve site-owned configuration and systemd policies. A failed candidate
+startup requires checking persistent-state compatibility before rollback.
+On VPS3, `--refresh-apache` checks the generated page against the selected
+release and calls the existing `simplex-site-refresh.service`. Use `--check`
+to compare official release digests without elevation or changing a service.
+Keep the
+allowlist and credential checks in the publisher, and leave Apache running.
+The optional `--build-master` mode resolves a full upstream commit, builds
+both requested targets in a resource-limited systemd unit with a dynamic
+user, and checks artifacts before stopping services. Cabal executes probes
+inside the private build state. Keep its ExecPaths exception scoped to that
+transient unit and directory. Keep Git validation
+enabled and use the exact SQLCipher gitlink when fetching its shallow history.
+Refresh the generated pages with the existing Apache publisher.
+The relay uses
 `simplex-relay.service` and stores its SQLite data in `/var/opt/simplex-relay`.
 SMP and XFTP setup stage their INI and certificates for clearnet, Tor-only,
 or dual-network deployments. In dual mode one server identity advertises

@@ -106,7 +106,10 @@ the system information report. Process summaries use executable names.
 
 `update-simplex-servers smp`, `update-simplex-servers xftp` and
 `update-simplex-servers all` install or update the selected servers.
-Use `--version vX.Y.Z` to select a specific release. The updater checks
+The default selects the highest numeric tag from all GitHub release pages,
+including numeric tags marked prerelease. It excludes drafts and development
+versions such as beta, alpha, RC, nightly, and experimental releases.
+Use `--version vX.Y.Z` to select a specific eligible release. The updater checks
 the SHA-256 digest from GitHub release metadata and probes the selected
 Ubuntu 24.04 build on Debian as an unprivileged account before publishing it.
 Make sure `ca-certificates`, `curl`, `perl`, `libgmp10` and `libssl3t64`
@@ -152,9 +155,59 @@ The updater prints the hostnames and ports. Creation passwords are in the
 `/etc/opt/simplex-xftp/`.
 
 Without a setup option, use the official guides to initialize a new service.
-Updates keep existing units, configuration and data.
-An active service is restarted and its previous binary is restored if systemd
-rejects the restart. The updater manages the server executables and units.
+For an existing SMP/XFTP installation such as VPS3, run
+`sudo update-simplex-servers all` without a setup option. This preserves existing
+units, drop-ins, configuration ownership, identities and payloads, and skips
+binaries that match the release digest. Review the selected release's storage
+changes before updating. SMP journal installations need a separate migration
+before SimpleXMQ 7.1 or later. PostgreSQL-backed instances require a compatible
+PostgreSQL build and their own upgrade procedure.
+
+On VPS3, run `update-simplex-servers all --check` as the administrative user
+to compare the installed binaries with the selected release digests. Check mode
+uses the same selector as updates and downloads only release metadata. Use the
+`chat-relay` target with `--check` for the installed relay CLI. Coturn updates
+are handled separately by Debian APT.
+
+Run `sudo update-simplex-servers all --refresh-apache` to publish the
+generated SMP and XFTP information pages through the installed
+`simplex-site-refresh.service`. The option requires existing active services
+and can also republish their pages when the binaries are already current.
+Apache serves the refreshed files for both HTTPS and onion visitors without
+a reload. Review any commit-pinned `source_code` URLs in the INI files when
+changing releases.
+
+#### Build the latest master commit on VPS3
+
+Run `sudo update-simplex-servers all --build-master` to build and activate the
+current upstream `master` commit. Add `--build-only` to stop after artifact
+verification. This mode uses Debian build packages and Cabal's dependency
+resolution. A transient systemd service runs the build with an unprivileged
+identity, one Cabal job, a 950 MiB memory ceiling and a low-priority quota of one vCPU. The build
+uses GHC without optimization and caps the compiler heap at 700 MiB for VPS3.
+It requires 10 GiB of free space and keeps the Cabal cache under
+`/var/lib/simplexmq-build`. Updates retain recovery snapshots under
+`/root/simplex-*`. Review their size periodically.
+
+For unattended updates, install the script in a root-owned location and run it
+from the root crontab. This example sends output and errors to the journal.
+
+```cron
+35 3 * * * /usr/bin/systemd-cat -t simplexmq-update /usr/local/bin/update-simplex-servers all --build-master
+```
+
+This tracks development code. Inspect failures with
+`journalctl -t simplexmq-update` and `journalctl -u simplexmq-build.service`.
+The updater checks the binaries before stopping the services. It updates
+existing upstream commit links and publishes the generated pages through
+`simplex-site-refresh.service`. Review storage compatibility before restoring
+a snapshot after a failed activation.
+
+For an existing unit, the updater stops an active service before replacing the
+binary and retains the previous binary, configuration and cold metadata under
+a private `/root/simplex-*` directory. XFTP payload files stay in place. If the
+candidate cannot start, inspect the backup and reconcile any candidate writes
+before restoring. An inactive unit stays inactive.
 For manual initialization with the companion AppArmor profiles, initialize the
 live directories before loading the profiles. The shipped profiles grant
 initialization writes inside the updater's staging tree. Follow the SMP guide

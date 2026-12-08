@@ -5,6 +5,7 @@
 #
 # Usage:
 #   release-verify.pl json-tag
+#   release-verify.pl json-simplexmq-release [TAG] -- PAGE [PAGE ...]
 #   release-verify.pl json-asset-url ASSET_NAME
 #   release-verify.pl json-asset-digest ASSET_URL
 #   release-verify.pl json-file-digest FILE_NAME
@@ -33,7 +34,7 @@ sub usage {
 Usage: release-verify.pl <command> [arguments]
 
 Commands: json-tag, json-asset-url, json-asset-digest, json-file-digest,
-json-validate, tar-extract-all, tar-extract-entry, rename
+json-simplexmq-release, json-validate, tar-extract-all, tar-extract-entry, rename
 EOF
     exit 2;
 }
@@ -50,6 +51,43 @@ sub json_tag {
     my $tag  = $data->{tag_name};
     die "missing tag_name\n" unless defined $tag && length $tag;
     print $tag, "\n";
+}
+
+sub json_simplexmq_release {
+    my $requested = shift @_ if @_ && $_[0] ne '--';
+    usage() unless ( shift @_ // '' ) eq '--' && @_;
+    my @releases;
+    for my $file (@_) {
+        open my $input, '<:raw', $file or die "open release page: $!\n";
+        local $/;
+        my $page = JSON::PP::decode_json( <$input> // '' );
+        close $input or die "close release page: $!\n";
+        die "expected a release page\n" unless ref $page eq 'ARRAY';
+        push @releases, @{$page};
+    }
+    my %candidates;
+    for my $release (@releases) {
+        die "invalid release record\n" unless ref $release eq 'HASH';
+        my $tag = $release->{tag_name} // '';
+        next if $release->{draft};
+        next
+          unless $tag =~
+          /\Av(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\z/;
+        my @version = ( $1, $2, $3 );
+        next if defined $requested && $tag ne $requested;
+        my $title = $release->{name} // '';
+        next
+          if $title =~
+          /\b(?:alpha|beta|rc[0-9]*|nightly|experimental|release candidate)\b/i;
+        $candidates{$tag} = [ \@version, $release ];
+    }
+    my @sorted = sort {
+             $candidates{$b}[0][0] <=> $candidates{$a}[0][0]
+          || $candidates{$b}[0][1] <=> $candidates{$a}[0][1]
+          || $candidates{$b}[0][2] <=> $candidates{$a}[0][2]
+    } keys %candidates;
+    die "no eligible SimpleXMQ release\n" unless @sorted;
+    print JSON::PP::encode_json( $candidates{ $sorted[0] }[1] ), "\n";
 }
 
 sub json_asset_url {
@@ -305,6 +343,9 @@ sub rename_path {
 
 if ( $command eq 'json-tag' ) {
     json_tag();
+}
+elsif ( $command eq 'json-simplexmq-release' ) {
+    json_simplexmq_release(@ARGV);
 }
 elsif ( $command eq 'json-asset-url' ) {
     json_asset_url( shift @ARGV );
