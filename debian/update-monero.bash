@@ -312,7 +312,7 @@ ensure_package_dependencies() {
 		if ! dpkg-query -W \
 			-f='${Status}' "$package" \
 			2>/dev/null |
-			grep -q 'install ok installed'; then
+			grep -F 'install ok installed' >/dev/null; then
 			missing+=("$package")
 		fi
 	done
@@ -374,8 +374,7 @@ open_firewall_ports() {
 		rules="$(nft list chain "$family" "$table" "$chain" \
 			2>/dev/null || true)"
 		# Match the port only as a whole number (80 must not match 18080).
-		if printf '%s\n' "$rules" |
-			grep -Eq "(^|[^0-9])${port}([^0-9]|$)"; then
+		if grep -Eq "(^|[^0-9])${port}([^0-9]|$)" <<<"$rules"; then
 			log "nftables already allows ${port}/tcp"
 			continue
 		fi
@@ -1081,8 +1080,7 @@ run_update() {
 		error "hash file signature" \
 			"verification failed"
 	fi
-	if ! printf '%s\n' "$VERIFY_STATUS" |
-		grep -Fq -- "[GNUPG:] VALIDSIG $BINARYFATE_FPR"; then
+	if ! grep -Fq -- "[GNUPG:] VALIDSIG $BINARYFATE_FPR" <<<"$VERIFY_STATUS"; then
 		error "hash file signature is not from the pinned binaryFate key"
 	fi
 

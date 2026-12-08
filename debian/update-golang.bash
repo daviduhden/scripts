@@ -228,8 +228,7 @@ run_golang_update() {
 		error 'Go archive validation failed'
 	[[ $actual == "$published" ]] || error 'Go SHA-256 mismatch'
 	listing=$(tar -tzf "$TAR_FILE") || error 'Go archive validation failed'
-	if printf '%s\n' "$listing" |
-		grep -Eq '(^|/)\.\.(/|$)|^/' ||
+	if grep -Eq '(^|/)\.\.(/|$)|^/' <<<"$listing" ||
 		[ -n "$(printf '%s\n' "$listing" | sort | uniq -d)" ] ||
 		! tar -tvzf "$TAR_FILE" | awk '$1 !~ /^[d-]/ { exit 1 }'; then
 		error 'Go archive validation failed'

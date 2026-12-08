@@ -157,8 +157,7 @@ fetch_source() {
 		rm -rf -- "$unpack"
 		return 1
 	}
-	if printf '%s\n' "$listing" |
-		grep -Eq '(^|/)\.\.(/|$)|^/' ||
+	if grep -Eq '(^|/)\.\.(/|$)|^/' <<<"$listing" ||
 		[ -n "$(printf '%s\n' "$listing" | sort | uniq -d)" ] ||
 		! run_build tar -tvzf "$tarball" | awk '$1 !~ /^[d-]/ { exit 1 }'; then
 		rm -rf -- "$unpack"

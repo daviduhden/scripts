@@ -173,8 +173,7 @@ install_msedit() {
 		return 1
 	}
 	listing=$(tar -tzf "$archive") || return 1
-	if printf '%s\n' "$listing" |
-		grep -Eq '(^|/)\.\.(/|$)|^/' ||
+	if grep -Eq '(^|/)\.\.(/|$)|^/' <<<"$listing" ||
 		[ "$(printf '%s\n' "$listing" | grep -Fxc 'edit')" -ne 1 ] ||
 		! tar -tvzf "$archive" | awk '$1 !~ /^-/ { exit 1 }'; then
 		error "Invalid edit archive structure"
