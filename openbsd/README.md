@@ -57,7 +57,7 @@ document root for validation.
 ## Website publication modes
 
 `sync-website.ksh` runs both Git download methods and Git LFS as a configured
-non-root `GH_USER` (default `admin`). It uses `release-verify` to capture and
+non-root `GH_USER` (default `user`). It uses `release-verify` to capture and
 validate a private publication snapshot. The static tree must be root-owned,
 contain only regular files and directories, and deny write access to the
 web-service account. Keep service-writable data outside the static tree.

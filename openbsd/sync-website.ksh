@@ -162,7 +162,7 @@ fetch_lfs_files() {
 # because that account owns the GitHub credentials in GH_CONFIG_DIR. The
 # home directory is resolved from the password database when possible.
 typeset GH_USER GH_HOST REPO_SLUG GH_HOME GH_CONFIG_DIR
-GH_USER="${GH_USER:-admin}"
+GH_USER="${GH_USER:-user}"
 GH_HOST="${GH_HOST:-github.com}"
 REPO_SLUG="${REPO_SLUG:-daviduhden/cypherpunk-handbook}"
 
