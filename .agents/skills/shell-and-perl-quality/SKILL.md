@@ -98,6 +98,8 @@ description: >-
   `return helper(...)`; do not replace an implicit result with a bare return
   without checking callers. Test exception-producing `eval` blocks through
   an explicit success value rather than relying only on `$@`.
+- Declare optional arguments unconditionally. Use a conditional expression
+  for the initializer when consuming an argument depends on a delimiter.
 - Use `Getopt::Long` for options and `Pod::Usage` for help when the script has
   a POD section.
 - Read and write bytes deliberately (`binmode`/`:raw`). Use a temporary file

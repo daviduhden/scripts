@@ -54,7 +54,7 @@ sub json_tag {
 }
 
 sub json_simplexmq_release {
-    my $requested = shift @_ if @_ && $_[0] ne '--';
+    my $requested = @_ && $_[0] ne '--' ? shift @_ : undef;
     usage() unless ( shift @_ // '' ) eq '--' && @_;
     my @releases;
     for my $file (@_) {
