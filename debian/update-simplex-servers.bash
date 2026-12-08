@@ -689,7 +689,7 @@ build_master() {
 		return
 	fi
 
-	(( $(df -B1 --output=avail /var/lib | tail -n 1) >= 10737418240 )) ||
+	(($(df -B1 --output=avail /var/lib | tail -n 1) >= 10737418240)) ||
 		error 'SimpleXMQ source builds require at least 10 GiB of free space'
 	export DEBIAN_FRONTEND=noninteractive
 	apt-get -y --no-install-recommends --no-upgrade --no-remove install \

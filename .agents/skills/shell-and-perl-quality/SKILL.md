@@ -28,8 +28,11 @@ description: >-
      Windows installer checks for them.
 2. Match the file's existing style. Shell uses tabs and `shfmt -s`. Perl uses
    4-space indentation and an 80-column limit.
-   Keep Bash compatible with Ubuntu's shfmt 3.8 and current releases.
-   When they disagree, use explicit zero comparisons and attach heredoc
+   Keep Bash compatible with shfmt 3.8 and current releases. Reproduce CI
+   formatting failures with the runner's shfmt version and `shfmt -d -s FILE`.
+   Arithmetic commands with command substitutions use no spaces just inside
+   `((` and `))`.
+   When versions disagree, use explicit zero comparisons and attach heredoc
    error handling to a standalone command.
    For a multiline command run under another account, a quoted heredoc to
    `sh -s --` keeps variable expansion in the target shell. Pass executable
