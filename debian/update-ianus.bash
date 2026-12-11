@@ -99,7 +99,7 @@ main() {
 			mkdir "$TMPDIR"
 			cp -R -- "$1" "$build/src"
 			cd "$build/src"
-			scripts/prepare-sources.sh
+			./scripts/prepare-sources.sh
 			if [[ ! -f $CABAL_DIR/config ]]; then cabal user-config init; fi
 			sed -i "s|http://hackage.haskell.org/|https://hackage.haskell.org/|" "$CABAL_DIR/config"
 			cabal update
