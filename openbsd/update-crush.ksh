@@ -370,9 +370,9 @@ log "Fetching latest crush release info..."
 fetch_url \
 	"https://api.github.com/repos/charmbracelet/crush/releases/latest" \
 	"$tmpdir/release.json" || {
-	error "Cannot reach GitHub API."
-	exit 1
-}
+		error "Cannot reach GitHub API."
+		exit 1
+	}
 
 # Read the tag_name field from the latest-release JSON; strip the optional
 # "v" prefix to get the version used in asset names and comparisons.

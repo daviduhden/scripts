@@ -90,9 +90,9 @@ run_validate_manpages() {
 		-o -name '*.[1-9][A-Za-z]' \
 		-o -name '*.[1-9][A-Za-z][A-Za-z]' \
 		\) -print | while IFS= read -r f; do
-		[ -n "$f" ] || continue
-		mandoc -Tlint -Werror "$f"
-	done
+			[ -n "$f" ] || continue
+			mandoc -Tlint -Werror "$f"
+		done
 
 	printf '%s\n' "[INFO] mandoc lint passed"
 	exit 0

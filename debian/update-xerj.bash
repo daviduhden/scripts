@@ -178,8 +178,8 @@ download_asset() {
 verify_deb() {
 	local archive=$1 arch=$2 version=$3
 	[[ $(dpkg-deb -f "$archive" Package) == xerj &&
-	$(dpkg-deb -f "$archive" Architecture) == "$arch" &&
-	$(dpkg-deb -f "$archive" Version) == "$version" ]] ||
+		$(dpkg-deb -f "$archive" Architecture) == "$arch" &&
+		$(dpkg-deb -f "$archive" Version) == "$version" ]] ||
 		error 'Unexpected Debian package metadata'
 }
 

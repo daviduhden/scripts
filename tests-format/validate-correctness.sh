@@ -998,9 +998,9 @@ main() {
 			find "$dir" \
 			\( -name .git -type d \) -prune -o \
 			-type f -exec "$SELF" --scan-file {} + || {
-			printf '[ERROR] Cannot audit %s\n' "$dir" >&2
-			exit 2
-		}
+				printf '[ERROR] Cannot audit %s\n' "$dir" >&2
+				exit 2
+			}
 	}
 
 	case "$TARGET" in

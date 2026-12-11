@@ -316,9 +316,10 @@ UNIT
 	# Check the local listener for clearnet and the SOCKS route for onion modes.
 	for ((attempt = 0; attempt < 5; attempt++)); do
 		if [[ $network == clearnet ]]; then
-			if timeout 2s /bin/bash -s -- "$port" 2>/dev/null <<'TCP'; then
+			if timeout 2s /bin/bash -s -- "$port" 2>/dev/null <<'TCP'
 				exec 3<>/dev/tcp/127.0.0.1/"$1"
 TCP
+			then
 				break
 			fi
 		elif probe_onion "$onion" "$port"; then
@@ -686,7 +687,7 @@ build_master() {
 		if [[ $banner == *" / ${commit:0:7}" ]]; then
 			version=$(sed -nE '1s/.* v([0-9]+([.][0-9]+){2,3}) .*/\1/p' <<<"$banner")
 			[[ -n $version ]] || error "Unexpected version banner for $server-server"
-			if ((!build_only)); then refresh_apache "$server" "$version" "$commit"; fi
+			if ((! build_only)); then refresh_apache "$server" "$version" "$commit"; fi
 		else
 			targets+=("exe:$server-server")
 			updates+=("$server")
@@ -860,12 +861,12 @@ main() {
 		error 'WebRTC follows APT; --version applies to SimpleX binaries only'
 	fi
 
-	if ((build_only && !master)); then error '--build-only requires --build-master'; fi
+	if ((build_only && ! master)); then error '--build-only requires --build-master'; fi
 	if ((master)); then
 		if ((check)) || [[ -n $network || -n $requested || $selection == chat-relay || $selection == webrtc ]]; then
 			error '--build-master applies only to existing SMP and XFTP deployments'
 		fi
-		if ((!build_only)); then refresh=1; fi
+		if ((! build_only)); then refresh=1; fi
 	fi
 
 	if ((refresh)) && [[ -n $network || $selection == chat-relay || $selection == webrtc ]]; then
@@ -886,7 +887,7 @@ main() {
 	arm64) arch=aarch64 ;;
 	*) error 'Supported Debian architectures are amd64 and arm64' ;;
 	esac
-	if ((!check)) && [[ $EUID != 0 ]]; then
+	if ((! check)) && [[ $EUID != 0 ]]; then
 		exec /usr/bin/sudo -- /bin/bash "$(readlink -f -- "${BASH_SOURCE[0]}")" "${arguments[@]}"
 	fi
 	umask 077

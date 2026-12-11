@@ -263,9 +263,9 @@ configure_preload() {
 			error "Cannot back up $PRELOAD_CONF to $backup."
 		grep -v 'hardened_malloc' "$PRELOAD_CONF" >"$staged" ||
 			[ $? -eq 1 ] || {
-			rm -f -- "$staged"
-			error "Cannot read $PRELOAD_CONF."
-		}
+				rm -f -- "$staged"
+				error "Cannot read $PRELOAD_CONF."
+			}
 	fi
 	# Repair a missing final newline before appending the new entry.
 	if [ -s "$staged" ] && [ -n "$(tail -c 1 "$staged")" ]; then

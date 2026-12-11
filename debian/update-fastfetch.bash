@@ -142,7 +142,7 @@ run_fastfetch_update() {
 	if command -v fastfetch >/dev/null 2>&1; then
 		CURRENT_VERSION="$(fastfetch --version \
 			2>/dev/null | awk \
-			'match($0,/[0-9]+\.[0-9]+\.[0-9]+/){
+				'match($0,/[0-9]+\.[0-9]+\.[0-9]+/){
 				print substr($0,RSTART,RLENGTH);
 				exit}')"
 	fi

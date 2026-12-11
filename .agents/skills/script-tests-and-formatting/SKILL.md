@@ -96,6 +96,9 @@ with a wrapper that hides whether the batch files actually ran.
    `fix-permissions.sh --check` skips Git-ignored artifacts and requires
    normalized modes; run `make fix-permissions` once in a clone created with a
    restrictive umask.
+   To reproduce shell formatting findings, run `shfmt -d -s FILE` on each
+   path reported by the validator. Directory discovery in `shfmt -l -s .`
+   can miss OpenBSD `.ksh` files that the validator checks explicitly.
 2. Run the aggregate suite:
    ```sh
    make test

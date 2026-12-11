@@ -159,8 +159,8 @@ run_validate_perl() {
 				fi
 			fi
 		done | while IFS= read -r bad; do
-		[ -n "$bad" ] && note_fail "$bad"
-	done
+			[ -n "$bad" ] && note_fail "$bad"
+		done
 
 	printf '%s\n' "[INFO] Running Perl::Critic..."
 

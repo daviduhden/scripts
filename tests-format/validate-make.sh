@@ -228,8 +228,8 @@ run_validate_make() {
 					printf "%s\n" "$f"
 				fi
 			done | while IFS= read -r bad; do
-			[ -n "$bad" ] && note_fail "$bad"
-		done || true
+				[ -n "$bad" ] && note_fail "$bad"
+			done || true
 	else
 		note_skip "bmake/make not installed; skipping dry-run"
 	fi
