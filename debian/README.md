@@ -34,6 +34,7 @@ users.
 | [update-btop.bash](update-btop.bash) | Builds and stages btop++ as an unprivileged account in a disposable directory. Publishes selected outputs under `/usr/local`. |
 | [update-fastfetch.bash](update-fastfetch.bash) | Verifies the latest Fastfetch package against the GitHub release digest and checks Debian package metadata before installing through APT. |
 | [update-golang.bash](update-golang.bash) | Installs the latest stable Go from official tarballs into `/usr/local/go` and updates the system PATH. |
+| [update-ianus.bash](update-ianus.bash) | Builds Ianus from source with Debian GHC and cabal-install and runs its unit tests before installation. |
 | [update-lyrebird.bash](update-lyrebird.bash) | Builds the Lyrebird Tor transport with Go and Make as an unprivileged account in a disposable directory. Publishes the binary in `/usr/local/bin`. |
 | [update-monero.bash](update-monero.bash) | Updates Monero CLI binaries, configures `monerod`, and optionally builds and configures monero-lws. Verifies the signed hash list against the pinned binaryFate fingerprint and the upstream systemd unit against a pinned SHA-256. The LWS account is auto-detected (`monero-lws` if present, else the monerod user); override with `LWS_USER`/`LWS_GROUP`. Opens the firewall ports with nftables (`FIREWALL_TCP_PORTS`, default `18080 8443`). |
 | [update-msedit.bash](update-msedit.bash) | Installs or updates Microsoft Edit from precompiled GitHub release binaries. |
@@ -101,6 +102,17 @@ and system reports in the private root-owned directory
 `/var/log/scripts-sysupgrade` and prunes reports older than seven days.
 Use `--skip-audit` to omit the Lynis and systemcheck phase while keeping
 the system information report. Process summaries use executable names.
+
+### Ianus
+
+Run `sudo update-ianus` to install or update from the official Ianus main branch.
+Use `--commit FULL_SHA` to select an exact revision, or `--build-only` to build
+and test without deploying. Both modes check commands on PATH and development packages with dpkg, install missing prerequisites with APT, and need
+systemd. The current Ianus dependency bounds require Debian GHC 9.6.x.
+Back up existing state and credentials before an upgrade. Active instances
+restart after installation. On first install, set the SMP and XFTP URIs in
+`/etc/ianus/ianus.toml`, provision the db-key as described in Ianus INSTALL.md,
+and validate the configuration before enabling the unit.
 
 ### SimpleX SMP and XFTP
 

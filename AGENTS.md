@@ -73,10 +73,14 @@ Debian and SecureBlue install the
 Debian client configuration runs under the invoking account. The protocol
 and configuration matrix is in [docs/update-xerj.md](docs/update-xerj.md).
 
-Use require_cmd for SimpleX executables and the Debian package-status
+Use require_cmd for SimpleX and Ianus executables and the Debian package-status
 helper for libraries, headers, certificates and build metapackages.
 Keep package installation out of SimpleX read-only checks and retain the
 first-install service guard when updating Coturn itself.
+
+Keep the Ianus deployment assets in the root-owned checkout. Build and test
+a separate copy with Debian GHC and Cabal under the transient build user.
+Only restart a previously active Ianus service after successful installation.
 
 `update-simplex-servers` tracks SimpleXMQ for `smp`, `xftp`, and `all`,
 and SimpleX Chat for `chat-relay`. Keep release assets and architecture
