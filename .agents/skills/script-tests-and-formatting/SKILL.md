@@ -45,7 +45,11 @@ those checks passed. Make dialect/platform omissions are expected skips.
 Python validation requires Ruff whenever `.py` files exist, in both normal
 and strict modes, and skips Ruff for an empty tree. `make test-python` runs
 this validator; `install-tests-format` installs it. Ruff calls disable caches
-and only format mode runs `ruff clean`. The Linux workflow installs Ruff when the checkout contains Python sources;
+and only format mode runs `ruff clean`. The Linux job prepends the runner's
+Homebrew bin directory for installation and all later test steps. Use its
+shfmt for formatting, cpanminus with brewed Perl for Perl::Critic, and uv
+for mbake.
+The Linux workflow installs Ruff with Homebrew when the checkout contains Python sources;
 offline Perl tooling tests use mocked Ruff and temporary Python fixtures.
 The Linux knfmt installer runs the upstream build unprivileged and uses
 system install(1) for the binary and manual page.

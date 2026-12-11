@@ -23,10 +23,18 @@ jobs:
           persist-credentials: false
       - name: Install analysis tools in the disposable runner
         run: |
-          sudo apt-get update
-          sudo apt-get install -y shellcheck shfmt devscripts ksh bmake perltidy libperl-critic-perl mandoc rsync time jq
-          if git ls-files -- '*.py' | grep -q .; then
-            python3 -m pip install 'ruff==0.17.6'
+          brew_bin=/home/linuxbrew/.linuxbrew/bin
+          export PATH="$brew_bin:$PATH"
+          echo "$brew_bin" >> "$GITHUB_PATH"
+          brew install shellcheck shfmt checkbashisms ksh93 bmake checkmake mandoc \
+            rsync gnu-time jq perl perltidy cpanminus uv
+          perl -S cpanm --mirror https://cpan.metacpan.org --mirror-only \
+            --local-lib-contained "$RUNNER_TEMP/perl5" Perl::Critic
+          echo "PERL_LOCAL_LIB=$RUNNER_TEMP/perl5" >> "$GITHUB_ENV"
+          UV_TOOL_BIN_DIR="$RUNNER_TEMP/mbake-bin" uv tool install 'mbake==1.5.0'
+          echo "$RUNNER_TEMP/mbake-bin" >> "$GITHUB_PATH"
+          if [[ -n $(git ls-files -- '*.py') ]]; then
+            brew install ruff
           fi
       - name: Check and test without invoking administrative utilities
         run: |
@@ -35,7 +43,7 @@ jobs:
           make test VALIDATION_FLAGS='--check --strict'
       - name: Measure bounded release extraction
         if: ${{ !cancelled() }}
-        run: /usr/bin/time -v perl tests/profile_release_verify.pl
+        run: gtime -v perl tests/profile_release_verify.pl
       - name: Show validator logs, including skipped checks
         # Validators print their log paths to the test step and retain the
         # details under TMPDIR for this step to surface even on failure.
