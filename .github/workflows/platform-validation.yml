@@ -217,6 +217,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
+      - name: Refresh the Ubuntu package index for QEMU
+        run: sudo apt-get -o APT::Update::Error-Mode=any update
       - name: Analyze and test in an isolated OpenBSD VM
         uses: vmactions/openbsd-vm@f1ca8bc8ecc5b6ef7218e5b914836e067e1546d3 # v1.4.9
         with:
