@@ -907,12 +907,35 @@ sub update_frequency {
     );
 }
 
+# Reorder only signatures enabled for this destination by the SSH client.
+sub signature_options {
+    my ( $program, @args ) = @_;
+    open my $config, '-|', $program, '-G', '-T', @args or return;
+    my @options;
+    while (<$config>) {
+        next
+          unless
+/\A(hostkeyalgorithms|pubkeyacceptedalgorithms|pubkeyacceptedkeytypes)\s+(\S+)\s*\z/;
+        my ( $option, $list ) = ( $1, $2 );
+        my @enabled   = split /,/, $list;
+        my %enabled   = map  { $_ => 1 } @enabled;
+        my @preferred = grep { delete $enabled{$_} }
+          qw(ssh-mldsa44-ed25519 ecdsa-sha2-nistp384);
+        next unless @preferred;
+        my $ordered = join ',', @preferred, grep { $enabled{$_} } @enabled;
+        push @options, '-o', "$option=$ordered" if $ordered ne $list;
+    }
+    return unless close $config;
+    return @options;
+}
+
 # Replace the launcher with ssh on Unix.  Windows Perl does not wait for exec,
 # so the Windows branch quotes argv[0], runs the child synchronously and
 # forwards its exit status.
 sub exec_ssh_command {
     my @cmd     = @_;
     my $program = $cmd[0];
+    splice @cmd, 1, 0, signature_options(@cmd);
 
     # Win32 Perl serializes argv into a command line without quoting argv[0].
     # An SSH path under Program Files would otherwise become extra arguments.
@@ -1081,8 +1104,10 @@ remembered user, then C<SSH_MENU_USER>, then C<USER>/C<USERNAME>) and launches:
 
   ssh [-p PORT] USER@HOST
 
-The connection therefore uses the user's normal SSH configuration, keys and
-known_hosts verification.
+For host keys and public-key authentication, the launcher reads the effective
+SSH configuration with C<ssh -G>. It puts C<ssh-mldsa44-ed25519> first and
+C<ecdsa-sha2-nistp384> second when enabled for the destination. Other enabled
+algorithms retain their relative order.
 
 =head1 OPENBSD SANDBOX
 

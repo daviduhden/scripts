@@ -213,6 +213,17 @@ for my $port ( '', '2222' ) {
       || $config !~ /^hostname example\.com\r?$/m
       || $config !~ /^user testuser\r?$/m
       || $config !~ /^port $expected_port\r?$/m;
+    for my $pattern ( qr/hostkeyalgorithms/,
+        qr/pubkeyaccepted(?:algorithms|keytypes)/ )
+    {
+        my ($list)     = $config =~ /^$pattern (\S+)/m;
+        my @algorithms = split /,/, $list // '';
+        my %enabled    = map { $_ => 1 } @algorithms;
+        my @preferred =
+          grep { $enabled{$_} } qw(ssh-mldsa44-ed25519 ecdsa-sha2-nistp384);
+        fail_test("Unexpected SSH signature preference for $pattern")
+          if !@algorithms || index( $list, join ',', @preferred ) != 0;
+    }
 }
 
 require $script;

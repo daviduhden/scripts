@@ -219,6 +219,10 @@ do not claim completion if it was skipped or failed.
 
 ## References
 
+When changing SSH signature preferences in `ssh-menu`, derive both lists
+from the destination's effective OpenSSH configuration. Preserve exclusions
+and fallback order. Exercise negotiation settings offline with `ssh -G`.
+
 - [Root agent instructions](../../../AGENTS.md)
 - [Validation tools](../../../tests-format/README.md)
 - [Correctness validator](../../../tests-format/validate-correctness.sh)
