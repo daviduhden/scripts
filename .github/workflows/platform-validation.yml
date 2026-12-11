@@ -43,7 +43,7 @@ jobs:
           make test VALIDATION_FLAGS='--check --strict'
       - name: Measure bounded release extraction
         if: ${{ !cancelled() }}
-        run: gtime -v perl tests/profile_release_verify.pl
+        run: '"$(brew --prefix gnu-time)/bin/time" -v perl tests/profile_release_verify.pl'
       - name: Show validator logs, including skipped checks
         # Validators print their log paths to the test step and retain the
         # details under TMPDIR for this step to surface even on failure.

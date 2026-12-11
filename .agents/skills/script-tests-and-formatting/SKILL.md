@@ -50,7 +50,8 @@ Homebrew bin directory for installation and all later test steps. Use its
 shfmt for formatting, cpanminus with brewed Perl for Perl::Critic, and uv
 for mbake. The Debian container exercises distribution-native dependencies.
 When updating its digest, verify the `debian:13` manifest against the registry.
-Invoke checkout-local build helpers with an explicit `./`
+On Linux, profile release extraction with the GNU time formula's
+`bin/time`. Invoke checkout-local build helpers with an explicit `./`
 path so the host command probe only checks commands resolved through PATH.
 The Linux workflow installs Ruff with Homebrew when the checkout contains Python sources;
 offline Perl tooling tests use mocked Ruff and temporary Python fixtures.
