@@ -43,6 +43,13 @@ require_cmd() {
 	command -v "$1" >/dev/null
 }
 
+ensure_packages() {
+	local dir=${runtime_script%/*} helper
+	helper=$dir/ensure-apt-packages
+	if [[ ! -f $helper ]]; then helper=$dir/../scripts/ensure-apt-packages.bash; fi
+	/bin/bash "$helper" "$@"
+}
+
 usage() {
 	cat <<'HELP'
 Usage: update-simplex-servers {smp|xftp|all|chat-relay|webrtc} [OPTIONS]
@@ -419,6 +426,7 @@ update_coturn() {
 		# until APT finishes and the unit has been disabled.
 		systemctl daemon-reload
 	fi
+	if [[ $installed != installed ]]; then apt-get -o APT::Update::Error-Mode=any update; fi
 	apt-get install --no-remove -o Dpkg::Options::=--force-confold coturn
 	if [[ -f $guard ]]; then
 		systemctl disable coturn.service
@@ -666,7 +674,7 @@ build_master() {
 	local -a servers=("${@:2}") targets=() updates=()
 	local -A versions=()
 
-	command -v git >/dev/null || apt-get -y --no-install-recommends --no-remove install git
+	require_cmd git
 	read -r commit remote_ref < <(timeout 60s git -C / ls-remote --exit-code "$REPO.git" refs/heads/master) ||
 		error 'Could not resolve SimpleXMQ master'
 	[[ $commit =~ ^[0-9a-f]{40}$ && $remote_ref == refs/heads/master ]] ||
@@ -691,9 +699,10 @@ build_master() {
 
 	(($(df -B1 --output=avail /var/lib | tail -n 1) >= 10737418240)) ||
 		error 'SimpleXMQ source builds require at least 10 GiB of free space'
-	export DEBIAN_FRONTEND=noninteractive
-	apt-get -y --no-install-recommends --no-upgrade --no-remove install \
-		ca-certificates git build-essential ghc cabal-install pkg-config libffi-dev \
+	local command_name
+	for command_name in ghc cabal pkg-config systemd-run; do require_cmd "$command_name"; done
+	ensure_packages \
+		build-essential libffi-dev \
 		libgmp-dev libncurses-dev zlib1g-dev libnuma-dev libssl-dev
 	# shellcheck disable=SC2016 # The transient service expands its own environment.
 	systemd-run --unit=simplexmq-build --wait --collect --expand-environment=no \
@@ -794,7 +803,7 @@ main() {
 	local page=1 refresh=0 check=0 master=0 build_only=0
 	local selection=${1:-} requested='' network='' public_host='' endpoint tag arch script_dir helper command_name server
 	local repo=$REPO label='[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?'
-	local -a arguments=("$@") servers packages=()
+	local -a arguments=("$@") servers
 	case "$selection" in
 	'' | --help | -h)
 		usage
@@ -894,12 +903,17 @@ main() {
 		exec 8>/run/lock/simplex-update.lock
 		flock -n 8 || error 'Another SimpleX update is running'
 		if [[ $selection == webrtc ]]; then
+			require_cmd systemctl
+			require_cmd cmp
 			update_coturn
 			return
 		fi
-		for command_name in curl perl sha256sum systemctl useradd runuser timeout; do
+		for command_name in curl perl sha256sum runuser useradd systemctl cmp timeout; do
 			require_cmd "$command_name"
 		done
+		if [[ -n $network ]]; then require_cmd openssl; fi
+		if [[ $network == tor || $network == dual ]]; then require_cmd tor; fi
+		ensure_packages ca-certificates libgmp10 libssl3t64 zlib1g
 	fi
 	if ((refresh)); then
 		[[ $(systemctl show -p LoadState --value "$APACHE_PUBLISH_UNIT") == loaded ]] ||
@@ -919,17 +933,7 @@ main() {
 	if [[ $network == tor ]]; then
 		[[ -f /sys/fs/cgroup/cgroup.controllers ]] || error 'systemd IP filtering requires cgroup v2'
 	fi
-	if [[ -n $network ]]; then
-		if ! command -v openssl >/dev/null; then packages+=(openssl); fi
-		if [[ $network != clearnet ]] && ! command -v tor >/dev/null; then packages+=(tor); fi
-		if ((${#packages[@]})); then
-			log "Installing prerequisites from APT: ${packages[*]}"
-			apt-get install --no-remove --no-upgrade "${packages[@]}"
-		fi
-		require_cmd openssl
-	fi
 	if [[ $network == tor || $network == dual ]]; then
-		require_cmd tor
 		[[ -f $TOR_CONFIG && ! -L $TOR_CONFIG && $(stat -c %u -- "$TOR_CONFIG") == 0 ]] ||
 			error "Expected a regular root-owned Tor configuration at $TOR_CONFIG"
 		[[ -r /usr/share/tor/tor-service-defaults-torrc ]] || error 'Install the Debian tor package first'

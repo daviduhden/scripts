@@ -112,8 +112,9 @@ versions such as beta, alpha, RC, nightly, and experimental releases.
 Use `--version vX.Y.Z` to select a specific eligible release. The updater checks
 the SHA-256 digest from GitHub release metadata and probes the selected
 Ubuntu 24.04 build on Debian as an unprivileged account before publishing it.
-Make sure `ca-certificates`, `curl`, `perl`, `libgmp10` and `libssl3t64`
-are installed.
+Installation checks package status and installs missing prerequisites for the selected mode.
+The read-only `--check` mode requires curl, Perl, sha256sum and trusted CA certificates
+to be available beforehand. Coturn remains an explicit APT update target.
 
 First-time installations create a systemd unit and service account. Choose
 one network mode to initialize the configuration and start and enable the

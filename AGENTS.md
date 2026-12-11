@@ -73,6 +73,11 @@ Debian and SecureBlue install the
 Debian client configuration runs under the invoking account. The protocol
 and configuration matrix is in [docs/update-xerj.md](docs/update-xerj.md).
 
+Use require_cmd for SimpleX executables and the Debian package-status
+helper for libraries, headers, certificates and build metapackages.
+Keep package installation out of SimpleX read-only checks and retain the
+first-install service guard when updating Coturn itself.
+
 `update-simplex-servers` tracks SimpleXMQ for `smp`, `xftp`, and `all`,
 and SimpleX Chat for `chat-relay`. Keep release assets and architecture
 spellings tied to their upstream repositories. For SimpleXMQ, select numeric

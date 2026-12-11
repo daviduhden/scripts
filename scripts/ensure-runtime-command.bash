@@ -20,7 +20,12 @@ main() {
 	debian:flock | debian:mountpoint | debian:runuser) package=util-linux ;;
 	debian:useradd | debian:groupadd) package=passwd ;;
 	debian:ps) package=procps ;;
-	debian:cmp) package=diffutils ;;
+	debian:cabal) package=cabal-install ;;
+	debian:systemd-run | debian:systemctl) package=systemd ;;
+	debian:xz) package=xz-utils ;;
+	debian:pkg-config) package=pkg-config ;;
+	debian:ghc | debian:tor) package=$cmd ;;
+	debian:diff | debian:cmp) package=diffutils ;;
 	debian:sha256sum | debian:install | debian:timeout | debian:mktemp | debian:sort | debian:uname | debian:od | debian:tr | debian:date | debian:cp | debian:rm | debian:mv | debian:sync | debian:cat | debian:nproc) package=coreutils ;;
 	debian:find) package=findutils ;;
 	debian:awk) package=mawk ;;
