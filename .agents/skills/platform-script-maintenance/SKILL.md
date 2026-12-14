@@ -311,3 +311,9 @@ do not claim completion if it was skipped or failed.
 - [SecureBlue scripts](../../../secureblue/README.md)
 - [Interactive shell helpers](../../../shell/README.md)
 - [Correctness validator](../../../tests-format/validate-correctness.sh)
+
+Use a fresh Cabal project build directory for each SimpleXMQ checkout.
+The embedded Git revision can otherwise survive an incremental build. Keep
+Cabal's dependency store separate. For Ianus, skip an unchanged installed
+revision only when its saved binary checksum still matches. Scope GHCRTS to
+the build command so the unit tests and version probe use compiled defaults.

@@ -725,6 +725,11 @@ build_master() {
 			cd src
 			git fetch --no-tags --depth=1 "$repo" "$commit"
 			git checkout --detach "$commit"
+			[[ $(git rev-parse HEAD) == "$commit" ]]
+			# Git metadata used in version banners is not a Cabal source input.
+			# Keep the package store, but rebuild project objects for this checkout.
+			build=$(mktemp -d "$STATE_DIRECTORY/build.${commit:0:12}.XXXXXXXX")
+			trap '\''rm -rf -- "$build"'\'' EXIT
 			git submodule update --init --recursive --depth 1
 			# Use the exact dependency and gitlink from upstream. A recursive
 			# clone pulls legacy SQLCipher history rejected by Kicksecure.
@@ -751,10 +756,10 @@ build_master() {
 			printf "%s\n" "#!/bin/sh" "exec /usr/bin/ghc +RTS -A4m -F1.2 -M700m -RTS \"\$@\"" \
 				>"$STATE_DIRECTORY/bin/ghc"
 			chmod 0755 "$STATE_DIRECTORY/bin/ghc"
-			cabal build --project-file=cabal.project.build --with-compiler="$STATE_DIRECTORY/bin/ghc" \
+			cabal build --builddir="$build" --project-file=cabal.project.build --with-compiler="$STATE_DIRECTORY/bin/ghc" \
 				-j1 --disable-optimization "$@"
 			for target in "$@"; do
-				binary=$(cabal list-bin --project-file=cabal.project.build --with-compiler="$STATE_DIRECTORY/bin/ghc" --disable-optimization "$target")
+				binary=$(cabal list-bin --builddir="$build" --project-file=cabal.project.build --with-compiler="$STATE_DIRECTORY/bin/ghc" --disable-optimization "$target")
 				install -m 0755 "$binary" "$STATE_DIRECTORY/${target#exe:}"
 			done
 		' build "$REPO.git" "$commit" "${targets[@]}" ||

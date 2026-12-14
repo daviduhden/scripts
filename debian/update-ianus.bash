@@ -8,6 +8,8 @@ set -euo pipefail
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C
 readonly REPO=https://github.com/daviduhden/ianus.git
 readonly BUILD_STATE=/var/lib/ianus-build
+readonly INSTALLED_BINARY=/usr/local/bin/ianus
+readonly INSTALLED_REVISION=/var/lib/ianus-installed-revision
 WORK=''
 
 error() {
@@ -33,7 +35,7 @@ ensure_packages() {
 }
 
 main() {
-	local ref=refs/heads/main build_only=0 commit compiler command_name
+	local ref=refs/heads/main build_only=0 commit compiler command_name digest stamp
 	while (($#)); do
 		case $1 in
 		--commit)
@@ -84,6 +86,13 @@ main() {
 	git -C "$WORK/src" checkout -q --detach FETCH_HEAD
 	commit=$(git -C "$WORK/src" rev-parse HEAD)
 	[[ $ref == refs/heads/main || $commit == "$ref" ]] || error 'Unexpected source revision'
+	if ((build_only == 0)) && [[ -x $INSTALLED_BINARY && -f $INSTALLED_REVISION ]]; then
+		digest=$(sha256sum <"$INSTALLED_BINARY")
+		if [[ $(<"$INSTALLED_REVISION") == "$commit ${digest%% *}" ]]; then
+			printf 'Ianus %s is already installed.\n' "$commit"
+			return 0
+		fi
+	fi
 	chmod 0711 "$WORK"
 	printf 'Building Ianus %s\n' "$commit"
 	# shellcheck disable=SC2016 # Expanded by the unprivileged build shell.
@@ -93,6 +102,7 @@ main() {
 		-p ExecPaths="$BUILD_STATE" -p CPUQuota=100% -p Nice=15 -p TasksMax=128 \
 		/bin/bash -euo pipefail -c '
 			export HOME="$STATE_DIRECTORY" CABAL_DIR="$STATE_DIRECTORY/cabal" LC_ALL=C
+			unset GHCRTS
 			build=$(mktemp -d "$STATE_DIRECTORY/build.XXXXXXXX")
 			trap '\''rm -rf -- "$build"'\'' EXIT
 			export TMPDIR="$build/tmp"
@@ -103,10 +113,11 @@ main() {
 			if [[ ! -f $CABAL_DIR/config ]]; then cabal user-config init; fi
 			sed -i "s|http://hackage.haskell.org/|https://hackage.haskell.org/|" "$CABAL_DIR/config"
 			cabal update
-			options=(--with-compiler=/usr/bin/ghc -j1 --disable-optimization)
-			cabal build "${options[@]}" exe:ianus
-			cabal test "${options[@]}" ianus-unit --test-show-details=direct
-			binary=$(cabal list-bin --with-compiler=/usr/bin/ghc --disable-optimization exe:ianus)
+			# Use the same fresh project build directory for build, tests and lookup.
+			project_options=(--builddir="$build/dist-newstyle" --with-compiler=/usr/bin/ghc --disable-optimization)
+			GHCRTS="-A4m -c" cabal build "${project_options[@]}" -j1 exe:ianus
+			cabal test "${project_options[@]}" -j1 ianus-unit --test-show-details=direct
+			binary=$(cabal list-bin "${project_options[@]}" exe:ianus)
 			"$binary" version
 			install -m 0755 "$binary" "$build/ianus"
 			mv -fT "$build/ianus" "$STATE_DIRECTORY/ianus"
@@ -117,6 +128,10 @@ main() {
 	systemd-sysusers /usr/local/lib/sysusers.d/ianus.conf
 	systemctl daemon-reload
 	systemctl try-restart ianus.service
+	digest=$(sha256sum <"$INSTALLED_BINARY")
+	stamp=$(mktemp "$WORK/installed-revision.XXXXXXXX")
+	printf '%s %s\n' "$commit" "${digest%% *}" >"$stamp"
+	mv -fT -- "$stamp" "$INSTALLED_REVISION"
 	printf 'Installed Ianus %s. Configure new installations before enabling ianus.service.\n' "$commit"
 }
 
