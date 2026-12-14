@@ -80,6 +80,9 @@ first-install service guard when updating Coturn itself.
 
 Keep the Ianus deployment assets in the root-owned checkout. Build and test
 a separate copy with Debian GHC and Cabal under the transient build user.
+Run Ianus source preparation before deciding to skip a build. Both SimpleX
+master branches can advance independently of the Ianus revision. Keep the
+installed source record separate from candidates produced by `--build-only`.
 Only restart a previously active Ianus service after successful installation.
 
 `update-simplex-servers` tracks SimpleXMQ for `smp`, `xftp`, and `all`,

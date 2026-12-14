@@ -106,13 +106,32 @@ the system information report. Process summaries use executable names.
 ### Ianus
 
 Run `sudo update-ianus` to install or update from the official Ianus main branch.
-Use `--commit FULL_SHA` to select an exact revision, or `--build-only` to build
-and test without deploying. Both modes check commands on PATH and development packages with dpkg, install missing prerequisites with APT, and need
-systemd. The current Ianus dependency bounds require Debian GHC 9.6.x.
-Back up existing state and credentials before an upgrade. Active instances
-restart after installation. On first install, set the SMP and XFTP URIs in
-`/etc/ianus/ianus.toml`, provision the db-key as described in Ianus INSTALL.md,
-and validate the configuration before enabling the unit.
+The updater requires systemd and uses Debian's `ghc` (9.6.x) and
+`cabal-install` packages. It installs missing prerequisites with APT.
+`--commit FULL_SHA` selects only the Ianus revision. Current Ianus fetches
+SimpleX Chat and SimpleXMQ from their respective master branches on every
+run. Older revisions retain their pinned archives.
+
+The updater skips a rebuild only when the Ianus commit, installed binary
+checksum, tool versions and freshly prepared source record all match
+`/var/lib/ianus-installed-revision`. Older stamps trigger one rebuild.
+`--build-only` always builds, runs unit tests and checks the binary version.
+It leaves the candidate, `sources.lock` and Cabal's `plan.json` in
+`/var/lib/ianus-build/` without deploying or updating the installed record.
+The integration suite is compiled and requires a private lab to run.
+
+Before upgrading, back up the stopped service's full state, including both
+identity databases, link registry and markers, plus configuration and keys.
+Installation preserves existing configuration and restarts only an active
+service. Remote administration defaults to disabled. A restart clears all
+operator grants.
+
+On first install, set the SMP and XFTP URIs in `/etc/ianus/ianus.toml`,
+provision `db-key` and validate the configuration before enabling the unit.
+For a new encrypted registry, set `storage.encrypt_links = true` before
+initialization and provision `links-key` through a systemd `LoadCredential`
+drop-in as described in Ianus INSTALL.md. This option does not convert an
+existing registry.
 
 ### SimpleX SMP and XFTP
 

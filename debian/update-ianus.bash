@@ -35,7 +35,8 @@ ensure_packages() {
 }
 
 main() {
-	local ref=refs/heads/main build_only=0 commit compiler command_name digest stamp
+	local ref=refs/heads/main build_only=0 commit compiler cabal_version command_name digest stamp
+	local previous=none header snapshot
 	while (($#)); do
 		case $1 in
 		--commit)
@@ -68,14 +69,17 @@ main() {
 	require_cmd flock
 	exec 9>/run/update-ianus.lock
 	flock -n 9 || error 'Another Ianus update is running'
-	for command_name in systemd-run tar gzip ghc cabal pkg-config git curl diff xz; do
+	for command_name in systemd-run tar gzip pkg-config git curl diff xz sed grep sha256sum; do
 		require_cmd "$command_name"
 	done
-	ensure_packages build-essential ca-certificates libffi-dev libgmp-dev \
+	ensure_packages ghc cabal-install build-essential ca-certificates libffi-dev libgmp-dev \
 		libncurses-dev libnuma-dev libssl-dev zlib1g-dev
+	require_cmd /usr/bin/ghc
+	require_cmd /usr/bin/cabal
 	compiler=$(/usr/bin/ghc --numeric-version)
+	cabal_version=$(/usr/bin/cabal --numeric-version)
 	[[ $compiler == 9.6.* ]] || error "Ianus requires GHC 9.6.x; Debian provides $compiler"
-	printf 'Using Debian GHC %s and cabal-install %s\n' "$compiler" "$(/usr/bin/cabal --numeric-version)"
+	printf 'Using Debian GHC %s and cabal-install %s\n' "$compiler" "$cabal_version"
 
 	# Keep the installer and deployment assets outside the build user's writable tree.
 	WORK=$(mktemp -d /var/cache/ianus-source.XXXXXXXX)
@@ -86,22 +90,30 @@ main() {
 	git -C "$WORK/src" checkout -q --detach FETCH_HEAD
 	commit=$(git -C "$WORK/src" rev-parse HEAD)
 	[[ $ref == refs/heads/main || $commit == "$ref" ]] || error 'Unexpected source revision'
-	if ((build_only == 0)) && [[ -x $INSTALLED_BINARY && -f $INSTALLED_REVISION ]]; then
+	# Ianus can stay at the same commit while either SimpleX master advances.
+	# Only reuse a matching binary after comparing the freshly prepared lock.
+	if ((build_only == 0)) && [[ -f $INSTALLED_BINARY && -x $INSTALLED_BINARY && ! -L $INSTALLED_BINARY &&
+		-f $INSTALLED_REVISION && ! -L $INSTALLED_REVISION ]]; then
 		digest=$(sha256sum <"$INSTALLED_BINARY")
-		if [[ $(<"$INSTALLED_REVISION") == "$commit ${digest%% *}" ]]; then
-			printf 'Ianus %s is already installed.\n' "$commit"
-			return 0
+		if IFS= read -r header <"$INSTALLED_REVISION" &&
+			[[ $header == "$commit ${digest%% *} $compiler $cabal_version" ]]; then
+			previous=$(tail -n +2 "$INSTALLED_REVISION" | sha256sum)
+			previous=${previous%% *}
 		fi
 	fi
 	chmod 0711 "$WORK"
-	printf 'Building Ianus %s\n' "$commit"
+	printf 'Preparing Ianus %s\n' "$commit"
+	# Reserve stdout for the source record. Keep all build output on stderr.
+	snapshot=$WORK/sources.lock
 	# shellcheck disable=SC2016 # Expanded by the unprivileged build shell.
-	systemd-run --unit=ianus-build --wait --collect --pipe --expand-environment=no \
+	systemd-run --quiet --unit=ianus-build --wait --collect --pipe --expand-environment=no \
 		-p DynamicUser=yes -p StateDirectory=ianus-build -p StateDirectoryMode=0700 \
 		-p ProtectSystem=strict -p ProtectHome=yes -p PrivateTmp=yes -p PrivateDevices=yes \
 		-p ExecPaths="$BUILD_STATE" -p CPUQuota=100% -p Nice=15 -p TasksMax=128 \
 		/bin/bash -euo pipefail -c '
-			export HOME="$STATE_DIRECTORY" CABAL_DIR="$STATE_DIRECTORY/cabal" LC_ALL=C
+			exec 3>&1 1>&2
+			export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C.UTF-8
+			export HOME="$STATE_DIRECTORY" CABAL_DIR="$STATE_DIRECTORY/cabal"
 			unset GHCRTS
 			build=$(mktemp -d "$STATE_DIRECTORY/build.XXXXXXXX")
 			trap '\''rm -rf -- "$build"'\'' EXIT
@@ -109,28 +121,66 @@ main() {
 			mkdir "$TMPDIR"
 			cp -R -- "$1" "$build/src"
 			cd "$build/src"
-			./scripts/prepare-sources.sh
-			if [[ ! -f $CABAL_DIR/config ]]; then cabal user-config init; fi
-			sed -i "s|http://hackage.haskell.org/|https://hackage.haskell.org/|" "$CABAL_DIR/config"
-			cabal update
-			# Use the same fresh project build directory for build, tests and lookup.
-			project_options=(--builddir="$build/dist-newstyle" --with-compiler=/usr/bin/ghc --disable-optimization)
-			GHCRTS="-A4m -c" cabal build "${project_options[@]}" -j1 exe:ianus
-			cabal test "${project_options[@]}" -j1 ianus-unit --test-show-details=direct
-			binary=$(cabal list-bin "${project_options[@]}" exe:ianus)
-			"$binary" version
-			install -m 0755 "$binary" "$build/ianus"
-			mv -fT "$build/ianus" "$STATE_DIRECTORY/ianus"
-		' build "$WORK/src"
+			./scripts/prepare-sources.sh 3>&-
+			lock=vendor/current/sources.lock
+			if [[ -f $lock && ! -L $lock ]]; then
+				for package in simplex-chat simplexmq; do
+					[[ $(grep -Ec "^[0-9a-f]{40} $package$" "$lock") == 1 ]]
+				done
+				hash=$(sha256sum <"$lock")
+				[[ $(readlink vendor/current) == "snapshot-${hash%% *}" ]]
+			elif grep -Eq "^packages: .*vendor/simplex-chat vendor/simplexmq([[:space:]]|$)" cabal.project &&
+				[[ ! -e vendor/current && ! -L vendor/current ]]; then
+				# Older Ianus commits pinned both archives in the preparation script.
+				lock=$build/legacy.lock
+				sha256sum scripts/prepare-sources.sh >"$lock"
+				hash=$(sha256sum <"$lock")
+			else
+				echo "Missing Ianus source lock." >&2
+				exit 1
+			fi
+			if [[ ${hash%% *} == "$2" ]]; then
+				printf "unchanged %s\n" "$2" >&3
+				exit 0
+			fi
+			{
+				if [[ ! -f $CABAL_DIR/config ]]; then /usr/bin/cabal user-config init; fi
+				sed -i "s|http://hackage.haskell.org/|https://hackage.haskell.org/|" "$CABAL_DIR/config"
+				/usr/bin/cabal update
+				# Use the same fresh project build directory for build, tests and lookup.
+				project_options=(--builddir="$build/dist-newstyle" --with-compiler=/usr/bin/ghc --disable-optimization)
+				GHCRTS="-A4m -c" /usr/bin/cabal build "${project_options[@]}" -j1 ianus:exe:ianus ianus:test:ianus-unit ianus:test:ianus-integration
+				/usr/bin/cabal test "${project_options[@]}" -j1 ianus-unit --test-show-details=direct
+				binary=$(/usr/bin/cabal list-bin "${project_options[@]}" ianus:exe:ianus)
+				"$binary" version
+				[[ $(sha256sum <"$lock") == "$hash" ]]
+				install -m 0600 "$lock" "$build/sources.lock"
+				install -m 0600 "$build/dist-newstyle/cache/plan.json" "$build/plan.json"
+				install -m 0755 "$binary" "$build/ianus"
+				mv -fT "$build/sources.lock" "$STATE_DIRECTORY/sources.lock"
+				mv -fT "$build/plan.json" "$STATE_DIRECTORY/plan.json"
+				mv -fT "$build/ianus" "$STATE_DIRECTORY/ianus"
+			} 3>&-
+			printf "built %s\n" "${hash%% *}" >&3
+			cat "$lock" >&3
+		' build "$WORK/src" "$previous" >"$snapshot"
+	IFS= read -r header <"$snapshot" || error 'Missing Ianus build source record'
+	if [[ $previous != none && $header == "unchanged $previous" ]]; then
+		printf 'Ianus %s and its prepared dependencies are already installed.\n' "$commit"
+		return 0
+	fi
+	digest=$(tail -n +2 "$snapshot" | sha256sum)
+	[[ $header == "built ${digest%% *}" ]] || error 'Invalid Ianus build source record'
 	((build_only == 0)) || return 0
 	[[ -f $BUILD_STATE/ianus && ! -L $BUILD_STATE/ianus ]] || error 'Missing build artifact'
-	"$WORK/src/scripts/install.sh" "$BUILD_STATE/ianus"
+	DESTDIR='' "$WORK/src/scripts/install.sh" "$BUILD_STATE/ianus"
 	systemd-sysusers /usr/local/lib/sysusers.d/ianus.conf
 	systemctl daemon-reload
 	systemctl try-restart ianus.service
 	digest=$(sha256sum <"$INSTALLED_BINARY")
 	stamp=$(mktemp "$WORK/installed-revision.XXXXXXXX")
-	printf '%s %s\n' "$commit" "${digest%% *}" >"$stamp"
+	printf '%s %s %s %s\n' "$commit" "${digest%% *}" "$compiler" "$cabal_version" >"$stamp"
+	tail -n +2 "$snapshot" >>"$stamp"
 	mv -fT -- "$stamp" "$INSTALLED_REVISION"
 	printf 'Installed Ianus %s. Configure new installations before enabling ianus.service.\n' "$commit"
 }

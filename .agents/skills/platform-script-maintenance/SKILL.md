@@ -314,6 +314,11 @@ do not claim completion if it was skipped or failed.
 
 Use a fresh Cabal project build directory for each SimpleXMQ checkout.
 The embedded Git revision can otherwise survive an incremental build. Keep
-Cabal's dependency store separate. For Ianus, skip an unchanged installed
-revision only when its saved binary checksum still matches. Scope GHCRTS to
-the build command so the unit tests and version probe use compiled defaults.
+Cabal's dependency store separate. For Ianus, install missing Debian GHC and
+Cabal packages before checking their executables, then compare the revision,
+binary checksum and Debian tool versions, then verify the freshly prepared
+`vendor/current/sources.lock` against its snapshot name and installed record.
+Check both SimpleX entries. Only use the preparation script digest for older
+projects with the pinned vendor layout. Scope GHCRTS to the build command
+so the unit tests and version probe use compiled defaults. Compile the
+integration suite but reserve its execution for a private lab.
