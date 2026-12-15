@@ -352,3 +352,7 @@ do not claim completion if it was skipped or failed.
 - [Permission script](../../../tests-format/fix-permissions.sh)
 - [Correctness validator](../../../tests-format/validate-correctness.sh)
 - [Windows formatter tests](../../../windows/test-format/tests/README.md)
+
+In diagnostics after a multiline `bash -c` block, use a sentence break
+before log or journal instructions. The correctness command probe can
+interpret text after a quoted semicolon as a command on Debian-family hosts.

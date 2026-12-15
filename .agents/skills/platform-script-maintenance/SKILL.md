@@ -328,6 +328,7 @@ output and verify its canonical path belongs to the current build directory.
 Use the pinned SQLCipher gitlink for the Relay, then rehearse migrations on
 a verified offline copy before starting it on production state. Avoid
 GHCRTS on Cabal commands that can launch dependency Setup executables.
-Install `debian/simplex-relay-check.py` alongside the Debian updater and
+Install `debian/simplex-relay-check.py` as `simplex-relay-check` alongside
+the Debian updater. Use the `.py` suffix when running from the source tree and
 locate it relative to the resolved updater path. The Python helper checks
 both rehearsal databases in read-only mode against their cold copies.

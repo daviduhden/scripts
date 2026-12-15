@@ -765,7 +765,7 @@ build_master() {
 				install -m 0755 "$binary" "$STATE_DIRECTORY/${target#exe:}"
 			done
 		' build "$REPO.git" "$commit" "${targets[@]}" ||
-		error 'Master build failed; see journalctl -u simplexmq-build.service'
+		error 'Master build failed. See journalctl -u simplexmq-build.service'
 
 	# Validate every artifact before stopping either service.
 	for server in "${updates[@]}"; do
@@ -874,7 +874,7 @@ build_relay_master() (
 			install -m 0755 "$bin" "$work/candidate"
 			mv -fT "$work/candidate" "$STATE_DIRECTORY/candidate"
 			printf "%s\n" "$2" >"$STATE_DIRECTORY/revision"
-		' build "$CHAT_REPO.git" "$commit" || error 'Chat Relay build failed; see journalctl -u simplex-relay-build.service'
+		' build "$CHAT_REPO.git" "$commit" || error 'Chat Relay build failed. See journalctl -u simplex-relay-build.service'
 	candidate=$state/candidate
 	[[ -f $candidate && ! -L $candidate && $(<"$state/revision") == "$commit" ]] || error 'Missing verified relay candidate'
 	staged=$(mktemp "$BIN_DIR/.simplex-chat-relay.XXXXXXXX")
@@ -905,8 +905,10 @@ build_relay_master() (
 	systemd-run --quiet --wait --collect --pipe -p User=relay -p PrivateNetwork=yes -p ProtectSystem=strict \
 		-p "ReadWritePaths=$check" /usr/bin/timeout 60s "$staged" --maintenance --yes-migrate --execute /help \
 		-d "$check/relay" --temp-folder "$check" </dev/null >"$backup/offline-migration.log" 2>&1 ||
-		error "Relay migration rehearsal failed; see $backup/offline-migration.log"
-	python3 "${runtime_script%/*}/simplex-relay-check.py" "$backup/state" "$check"
+		error "Relay migration rehearsal failed. See $backup/offline-migration.log"
+	local migration_check=${runtime_script%/*}/simplex-relay-check
+	if [[ $runtime_script == *.bash ]]; then migration_check+=.py; fi
+	python3 "$migration_check" "$backup/state" "$check"
 	local dropins=/run/systemd/system/$unit.d exec_line
 	exec_line=$(grep '^ExecStart=' "$UNIT_DIR/$unit")
 	[[ $exec_line == "ExecStart=$binary "* && $exec_line != *$'\n'* ]] ||

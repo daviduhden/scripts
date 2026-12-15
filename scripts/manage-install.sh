@@ -28,6 +28,7 @@ strip_extension() {
 	name=${name%.ksh}
 	name=${name%.sh}
 	name=${name%.pl}
+	name=${name%.py}
 	printf '%s\n' "$name"
 }
 

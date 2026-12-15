@@ -33,7 +33,7 @@ targets install the same command names, and the last installer owns each overlap
 `DESTDIR` is supported for staging. SecureBlue user units install under
 `${PREFIX}/lib/systemd/user`; developer tools install under
 `${PREFIX}/libexec/scripts` (`TESTS_FORMAT_DIR`). Source scripts always carry
-an extension; installed command names omit `.bash`, `.ksh`, `.sh`, and `.pl`,
+an extension; installed command names omit `.bash`, `.ksh`, `.sh`, `.pl`, and `.py`,
 and bundled configuration names omit `.yaml`. Developer formatter
 configurations live under `${TESTS_FORMAT_DIR}/config` to avoid command-name
 collisions. Resolve compatibility symlinks before locating those files.
