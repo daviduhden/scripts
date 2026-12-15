@@ -24,7 +24,7 @@ main() {
 	debian:systemd-run | debian:systemctl) package=systemd ;;
 	debian:xz) package=xz-utils ;;
 	debian:pkg-config) package=pkg-config ;;
-	debian:ghc | debian:tor) package=$cmd ;;
+	debian:ghc | debian:python3 | debian:tor) package=$cmd ;;
 	debian:diff | debian:cmp) package=diffutils ;;
 	debian:sha256sum | debian:install | debian:timeout | debian:mktemp | debian:sort | debian:uname | debian:od | debian:tr | debian:date | debian:cp | debian:rm | debian:mv | debian:sync | debian:cat | debian:nproc) package=coreutils ;;
 	debian:find) package=findutils ;;

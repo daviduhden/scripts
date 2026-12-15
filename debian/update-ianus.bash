@@ -10,6 +10,7 @@ readonly REPO=https://github.com/daviduhden/ianus.git
 readonly BUILD_STATE=/var/lib/ianus-build
 readonly INSTALLED_BINARY=/usr/local/bin/ianus
 readonly INSTALLED_REVISION=/var/lib/ianus-installed-revision
+readonly BUILD_POLICY=strict-v1
 WORK=''
 
 error() {
@@ -96,6 +97,38 @@ prepare_postgres_assets() {
 	fi
 }
 
+# Run inside the transient build user only. Use the same targets and Cabal
+# options for the preliminary plan and the build that produces the candidate.
+build_targets() {
+	local cabal=$1 backend=$2 plan=$3
+	shift 3
+	local -a targets=(ianus:exe:ianus ianus:test:ianus-unit ianus:test:ianus-integration)
+	if [[ -f src/Ianus/LinkRegistry/Postgres.hs || $backend == postgresql ]]; then
+		local -a verify=(python3 -B scripts/build-record.py check-backend "$backend" --plan "$plan")
+		"$cabal" build "$@" -j1 --dry-run "${targets[@]}"
+		"${verify[@]}"
+		"$cabal" build "$@" -j1 "${targets[@]}"
+		"${verify[@]}"
+		return
+	fi
+	# Older SQLite checkouts predate the three-store plan validator.
+	"$cabal" build "$@" -j1 "${targets[@]}"
+	if [[ -f cabal.project.postgres ]]; then
+		jq -e '
+			."install-plan" as $plan |
+			[$plan[] | select(."pkg-name" == "ianus" or ."pkg-name" == "simplex-chat" or ."pkg-name" == "simplexmq")] |
+			(map(."pkg-name") | unique | length == 3) and
+			all(.[]; .flags.client_postgres == false and (."pkg-name" == "ianus" or .flags.client_library == true)) and
+			([$plan[] | select(."pkg-name" == "ianus" and ."component-name" == "lib") | .depends[]] as $deps |
+				[$plan[] | select(.id as $id | $deps | index($id)) | ."pkg-name"] |
+				index("postgresql-simple") == null and index("sqlcipher-simple") != null)
+		' "$plan" >/dev/null || {
+			echo "Ianus store plan mismatch" >&2
+			exit 1
+		}
+	fi
+}
+
 main() {
 	local ref=refs/heads/main build_only=0 commit compiler cabal_version command_name digest stamp
 	local previous=none header snapshot backend=sqlite
@@ -139,7 +172,7 @@ main() {
 	for command_name in systemd-run tar gzip pkg-config git curl diff xz sed grep sha256sum; do
 		require_cmd "$command_name"
 	done
-	require_cmd jq
+	require_cmd python3
 	if ((! build_only)); then check_storage /etc/ianus/ianus.toml /var/lib/ianus "$backend"; fi
 	if [[ $backend == postgresql ]]; then ensure_packages libpq-dev; fi
 	ensure_packages ghc cabal-install build-essential ca-certificates libffi-dev libgmp-dev \
@@ -164,13 +197,16 @@ main() {
 		[[ -f $WORK/src/cabal.project.postgres && -f $WORK/src/src/Ianus/LinkRegistry/Postgres.hs ]] ||
 			error 'This Ianus revision lacks the three PostgreSQL stores'
 	fi
+	if [[ -f $WORK/src/cabal.project.postgres && ! -f $WORK/src/src/Ianus/LinkRegistry/Postgres.hs ]]; then
+		require_cmd jq
+	fi
 	# Ianus can stay at the same commit while either SimpleX master advances.
 	# Only reuse a matching binary after comparing the freshly prepared lock.
 	if ((build_only == 0)) && [[ -f $INSTALLED_BINARY && -x $INSTALLED_BINARY && ! -L $INSTALLED_BINARY &&
 		-f $INSTALLED_REVISION && ! -L $INSTALLED_REVISION ]]; then
 		digest=$(sha256sum <"$INSTALLED_BINARY")
 		if IFS= read -r header <"$INSTALLED_REVISION" &&
-			[[ $header == "$commit ${digest%% *} $compiler $cabal_version $backend" ]]; then
+			[[ $header == "$commit ${digest%% *} $compiler $cabal_version $backend $BUILD_POLICY" ]]; then
 			previous=$(tail -n +2 "$INSTALLED_REVISION" | sha256sum)
 			previous=${previous%% *}
 		fi
@@ -184,7 +220,7 @@ main() {
 		-p DynamicUser=yes -p StateDirectory=ianus-build -p StateDirectoryMode=0700 \
 		-p ProtectSystem=strict -p ProtectHome=yes -p PrivateTmp=yes -p PrivateDevices=yes \
 		-p ExecPaths="$BUILD_STATE" -p CPUQuota=100% -p Nice=15 -p TasksMax=128 \
-		/bin/bash -euo pipefail -c '
+		/bin/bash -euo pipefail -c "$(declare -f build_targets)"'
 			exec 3>&1 1>&2
 			export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C.UTF-8
 			export HOME="$STATE_DIRECTORY" CABAL_DIR="$STATE_DIRECTORY/cabal"
@@ -225,20 +261,8 @@ main() {
 				sed -i "s|http://hackage.haskell.org/|https://hackage.haskell.org/|" "$CABAL_DIR/config"
 				/usr/bin/cabal update --project-file="$project"
 				# Use the same fresh project build directory for build, tests and lookup.
-				project_options=(--project-file="$project" --builddir="$build/dist-newstyle" --with-compiler=/usr/bin/ghc --disable-optimization)
-				/usr/bin/cabal build "${project_options[@]}" -j1 ianus:exe:ianus ianus:test:ianus-unit ianus:test:ianus-integration
-				if [[ -f cabal.project.postgres ]]; then
-					jq -e --arg backend "$backend" '\''
-						($backend == "postgresql") as $pg |
-						."install-plan" as $plan |
-						[$plan[] | select(."pkg-name" == "ianus" or ."pkg-name" == "simplex-chat" or ."pkg-name" == "simplexmq")] |
-						(map(."pkg-name") | unique | length == 3) and
-						all(.[]; .flags.client_postgres == $pg and (."pkg-name" == "ianus" or .flags.client_library == true)) and
-						([$plan[] | select(."pkg-name" == "ianus" and ."component-name" == "lib") | .depends[]] as $deps |
-							[$plan[] | select(.id as $id | $deps | index($id)) | ."pkg-name"] |
-							(index("postgresql-simple") != null) == $pg and (index("sqlcipher-simple") == null) == $pg)
-					'\'' "$build/dist-newstyle/cache/plan.json" >/dev/null || { echo "Ianus store plan mismatch" >&2; exit 1; }
-				fi
+				project_options=(--project-file="$project" --builddir="$build/dist-newstyle" --with-compiler=/usr/bin/ghc --disable-optimization --ghc-options=-Werror)
+				build_targets /usr/bin/cabal "$backend" "$build/dist-newstyle/cache/plan.json" "${project_options[@]}"
 				/usr/bin/cabal test "${project_options[@]}" -j1 ianus-unit --test-show-details=direct
 				binary=$(/usr/bin/cabal list-bin -v0 "${project_options[@]}" ianus:exe:ianus | tail -n 1)
 				[[ -n $binary && $(realpath -e -- "$binary") == "$(realpath -e -- "$build/dist-newstyle")/"* && -x $binary ]]
@@ -280,7 +304,7 @@ main() {
 	systemctl try-restart ianus.service
 	digest=$(sha256sum <"$INSTALLED_BINARY")
 	stamp=$(mktemp "$WORK/installed-revision.XXXXXXXX")
-	printf '%s %s %s %s %s\n' "$commit" "${digest%% *}" "$compiler" "$cabal_version" "$backend" >"$stamp"
+	printf '%s %s %s %s %s %s\n' "$commit" "${digest%% *}" "$compiler" "$cabal_version" "$backend" "$BUILD_POLICY" >"$stamp"
 	tail -n +2 "$snapshot" >>"$stamp"
 	mv -fT -- "$stamp" "$INSTALLED_REVISION"
 	if [[ $backend == postgresql ]]; then

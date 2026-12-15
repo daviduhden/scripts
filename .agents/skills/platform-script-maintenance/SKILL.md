@@ -323,6 +323,13 @@ projects with the pinned vendor layout. Scope GHCRTS to the build command
 so the unit tests and version probe use compiled defaults. Compile the
 integration suite but reserve its execution for a private lab.
 
+For Ianus revisions with LinkRegistry/Postgres.hs, run the checkout's
+`build-record.py check-backend` under the build user on the dry-run and
+compiled plans. Pass the explicit temporary plan path and keep `-Werror`
+on build, test and list-bin. Never retry a failed check with the older jq
+path. Bump BUILD_POLICY when existing installation stamps cannot establish
+that a new build requirement was met.
+
 For PostgreSQL, exercise release asset names and INI mismatches with
 `prove tests/test_release_updates.pl`. Check the actual Cabal flags in
 the transient unit. SimpleXMQ servers require server_postgres in addition

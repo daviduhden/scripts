@@ -714,6 +714,43 @@ BASH
     }
 };
 
+subtest 'Ianus checks both Cabal plans before publishing' => sub {
+    my $root = new_tempdir('ianus-plan-');
+    write_file("$root/src/Ianus/LinkRegistry/Postgres.hs");
+    my $body = <<'BASH';
+cd "$TEST_ROOT"
+checks=0
+python3() {
+    [[ $* == "-B scripts/build-record.py check-backend $DRIVER --plan plan.json" ]]
+    checks=$((checks + 1))
+    echo verify
+    [[ $checks != "$FAIL_AT" ]] || exit 17
+}
+mock_cabal() {
+    [[ $1 == build && $2 == --ghc-options=-Werror ]]
+    [[ $* == *"ianus:exe:ianus ianus:test:ianus-unit ianus:test:ianus-integration" ]]
+    if [[ $* == *--dry-run* ]]; then echo plan; else echo build; fi
+}
+build_targets mock_cabal "$DRIVER" plan.json --ghc-options=-Werror
+echo ready
+BASH
+    for my $driver (qw(sqlite postgresql)) {
+        for my $fail ( 0, 1, 2 ) {
+            my $r = run_shell(
+                $root, 'debian/update-ianus.bash', $body,
+                DRIVER  => $driver,
+                FAIL_AT => $fail,
+            );
+            my $trace = "plan\nverify\n";
+            $trace .= "build\nverify\n" unless $fail == 1;
+            $trace .= "ready\n"         unless $fail;
+            is( $r->{returncode}, $fail ? 17 : 0, "$driver failure $fail" )
+              or diag $r->{stderr};
+            is( $r->{stdout}, $trace, "$driver plan check order" );
+        }
+    }
+};
+
 subtest 'Ianus PostgreSQL deployment assets and storage preflight' => sub {
     my $root   = new_tempdir('ianus-store-');
     my $script = 'debian/update-ianus.bash';

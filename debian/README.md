@@ -112,8 +112,14 @@ The updater requires systemd and uses Debian's `ghc` (9.6.x) and
 SimpleX Chat and SimpleXMQ from their respective master branches on every
 run. Older revisions retain their pinned archives.
 
+The updater passes `-Werror` to Cabal for both backends. On current revisions,
+it runs Ianus's `scripts/build-record.py check-backend` with Debian Python 3
+on the dry-run plan and again after compilation. Both checks must confirm the
+selected driver for Ianus, SimpleX Chat and SimpleXMQ before unit tests run.
+Older SQLite revisions with two project files use their legacy jq check.
+
 The updater skips a rebuild only when the Ianus commit, installed binary
-checksum, backend, tool versions and freshly prepared source record all match
+checksum, backend, tool versions, build policy and freshly prepared sources match
 `/var/lib/ianus-installed-revision`. Older stamps trigger one rebuild.
 `--build-only` always builds, runs unit tests and checks the binary version.
 It leaves the candidate, `sources.lock` and Cabal's `plan.json` in
@@ -144,7 +150,7 @@ sudo update-ianus --postgresql --build-only
 sudo update-ianus --postgresql
 ```
 
-The updater uses Debian GHC, cabal-install, jq and libpq-dev. It selects
+The updater uses Debian GHC, cabal-install, Python 3 and libpq-dev. It selects
 `cabal.project.postgres` throughout the build and verifies the Cabal plan
 and binary. A fresh template sets `backend = "postgresql"`, `encrypted = false`
 and `encrypt_links = false` in `[storage]`. Existing TOML is preserved.
