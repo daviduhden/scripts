@@ -34,9 +34,71 @@ ensure_packages() {
 	/bin/bash "$helper" "$@"
 }
 
+# Accept the shipped single-line storage layout. Never source the TOML or
+# print its contents. Leave full configuration validation to Ianus.
+check_storage() {
+	local config=$1 state=$2 backend=$3 entry
+	[[ ! -L $config ]] || error 'Refusing a symbolic link for the Ianus configuration'
+	if [[ -e $config ]]; then
+		[[ -f $config ]] || error 'Expected a regular Ianus configuration'
+		state=$(awk -v expected="$backend" '
+			BEGIN { backend = "sqlite"; links = "false" }
+			{
+				sub(/[[:space:]]*#.*/, "")
+				gsub(/^[[:space:]]+|[[:space:]]+$/, "")
+			}
+			/^\[/ {
+				storage = ($0 ~ /^\[[[:space:]]*storage[[:space:]]*\]$/)
+				if (storage) sections++
+				next
+			}
+			!storage || !length { next }
+			{
+				key = $0
+				sub(/[[:space:]]*=.*/, "", key)
+				sub(/^[a-z_]+[[:space:]]*=[[:space:]]*/, "")
+				if (++seen[key] > 1) exit 1
+				if (key == "directory" || key == "backend") {
+					if ($0 !~ /^"[^"\\]+"$/ && $0 !~ /^\047[^\047]+\047$/) exit 1
+					value = substr($0, 2, length - 2)
+					if (key == "directory") dir = value
+					else backend = value
+				} else if (key == "encrypted") encrypted = $0
+				else if (key == "encrypt_links") links = $0
+				else if (key !~ /^(retention_seconds|link_registry_max_bytes)$/) exit 1
+			}
+			END {
+				if (sections != 1 || dir !~ /^\// || backend != expected) exit 1
+				if (backend == "postgresql" && (encrypted != "false" || links != "false")) exit 1
+				print dir
+			}
+		' "$config") || error 'Ianus storage mismatch or unsupported TOML layout. Check the backend, directory and encryption settings.'
+	fi
+	if [[ $backend == postgresql ]]; then
+		for entry in "$state"/links.sqlite3* "$state"/ianus_{chat,agent}.db*; do
+			[[ ! -e $entry && ! -L $entry ]] || error 'SQLite state detected. Preserve the archive and migrate offline.'
+		done
+	elif [[ -e $state/ianus.postgres || -L $state/ianus.postgres ]]; then
+		error 'PostgreSQL binding detected. Use --postgresql.'
+	fi
+}
+
+prepare_postgres_assets() {
+	local template=$1/config/ianus.toml unit=$1/contrib/systemd/ianus.service
+	# Only the root-owned checkout is edited. install.sh preserves site TOML.
+	sed -i '/^\[storage\]$/,/^\[/s/^encrypted = true$/backend = "postgresql"\nencrypted = false/' "$template"
+	sed -i 's|^LoadCredential=db-key:/etc/ianus/db-key$|LoadCredential=postgres-dsn:/etc/ianus/postgres-dsn|' "$unit"
+	if ! grep -Fxq 'backend = "postgresql"' "$template" ||
+		! grep -Fxq 'encrypted = false' "$template" ||
+		! grep -Fxq 'encrypt_links = false' "$template" ||
+		! grep -Fxq 'LoadCredential=postgres-dsn:/etc/ianus/postgres-dsn' "$unit"; then
+		error 'Unsupported Ianus PostgreSQL deployment assets'
+	fi
+}
+
 main() {
 	local ref=refs/heads/main build_only=0 commit compiler cabal_version command_name digest stamp
-	local previous=none header snapshot
+	local previous=none header snapshot backend=sqlite
 	while (($#)); do
 		case $1 in
 		--commit)
@@ -44,12 +106,16 @@ main() {
 			ref=$2
 			shift 2
 			;;
+		--postgresql)
+			backend=postgresql
+			shift
+			;;
 		--build-only)
 			build_only=1
 			shift
 			;;
 		-h | --help)
-			printf 'Usage: update-ianus [--commit FULL_SHA] [--build-only]\n'
+			printf 'Usage: update-ianus [--commit FULL_SHA] [--build-only] [--postgresql]\n  --postgresql  Use PostgreSQL for Ianus links, SimpleX Chat and MQ. No data conversion.\n'
 			return
 			;;
 		*) error "Unknown argument: $1" ;;
@@ -58,6 +124,7 @@ main() {
 	if ((EUID != 0)); then
 		local -a args=()
 		if [[ $ref != refs/heads/main ]]; then args+=(--commit "$ref"); fi
+		if [[ $backend == postgresql ]]; then args+=(--postgresql); fi
 		if ((build_only)); then args+=(--build-only); fi
 		exec sudo -- "$(readlink -f -- "${BASH_SOURCE[0]}")" "${args[@]}"
 	fi
@@ -72,6 +139,9 @@ main() {
 	for command_name in systemd-run tar gzip pkg-config git curl diff xz sed grep sha256sum; do
 		require_cmd "$command_name"
 	done
+	require_cmd jq
+	if ((! build_only)); then check_storage /etc/ianus/ianus.toml /var/lib/ianus "$backend"; fi
+	if [[ $backend == postgresql ]]; then ensure_packages libpq-dev; fi
 	ensure_packages ghc cabal-install build-essential ca-certificates libffi-dev libgmp-dev \
 		libncurses-dev libnuma-dev libssl-dev zlib1g-dev
 	require_cmd /usr/bin/ghc
@@ -90,13 +160,17 @@ main() {
 	git -C "$WORK/src" checkout -q --detach FETCH_HEAD
 	commit=$(git -C "$WORK/src" rev-parse HEAD)
 	[[ $ref == refs/heads/main || $commit == "$ref" ]] || error 'Unexpected source revision'
+	if [[ $backend == postgresql ]]; then
+		[[ -f $WORK/src/cabal.project.postgres && -f $WORK/src/src/Ianus/LinkRegistry/Postgres.hs ]] ||
+			error 'This Ianus revision lacks the three PostgreSQL stores'
+	fi
 	# Ianus can stay at the same commit while either SimpleX master advances.
 	# Only reuse a matching binary after comparing the freshly prepared lock.
 	if ((build_only == 0)) && [[ -f $INSTALLED_BINARY && -x $INSTALLED_BINARY && ! -L $INSTALLED_BINARY &&
 		-f $INSTALLED_REVISION && ! -L $INSTALLED_REVISION ]]; then
 		digest=$(sha256sum <"$INSTALLED_BINARY")
 		if IFS= read -r header <"$INSTALLED_REVISION" &&
-			[[ $header == "$commit ${digest%% *} $compiler $cabal_version" ]]; then
+			[[ $header == "$commit ${digest%% *} $compiler $cabal_version $backend" ]]; then
 			previous=$(tail -n +2 "$INSTALLED_REVISION" | sha256sum)
 			previous=${previous%% *}
 		fi
@@ -121,6 +195,9 @@ main() {
 			mkdir "$TMPDIR"
 			cp -R -- "$1" "$build/src"
 			cd "$build/src"
+			backend=$3
+			project=cabal.project
+			if [[ $backend == postgresql ]]; then project=cabal.project.postgres; fi
 			./scripts/prepare-sources.sh 3>&-
 			lock=vendor/current/sources.lock
 			if [[ -f $lock && ! -L $lock ]]; then
@@ -146,14 +223,30 @@ main() {
 			{
 				if [[ ! -f $CABAL_DIR/config ]]; then /usr/bin/cabal user-config init; fi
 				sed -i "s|http://hackage.haskell.org/|https://hackage.haskell.org/|" "$CABAL_DIR/config"
-				/usr/bin/cabal update
+				/usr/bin/cabal update --project-file="$project"
 				# Use the same fresh project build directory for build, tests and lookup.
-				project_options=(--builddir="$build/dist-newstyle" --with-compiler=/usr/bin/ghc --disable-optimization)
+				project_options=(--project-file="$project" --builddir="$build/dist-newstyle" --with-compiler=/usr/bin/ghc --disable-optimization)
 				/usr/bin/cabal build "${project_options[@]}" -j1 ianus:exe:ianus ianus:test:ianus-unit ianus:test:ianus-integration
+				if [[ -f cabal.project.postgres ]]; then
+					jq -e --arg backend "$backend" '\''
+						($backend == "postgresql") as $pg |
+						."install-plan" as $plan |
+						[$plan[] | select(."pkg-name" == "ianus" or ."pkg-name" == "simplex-chat" or ."pkg-name" == "simplexmq")] |
+						(map(."pkg-name") | unique | length == 3) and
+						all(.[]; .flags.client_postgres == $pg and (."pkg-name" == "ianus" or .flags.client_library == true)) and
+						([$plan[] | select(."pkg-name" == "ianus" and ."component-name" == "lib") | .depends[]] as $deps |
+							[$plan[] | select(.id as $id | $deps | index($id)) | ."pkg-name"] |
+							(index("postgresql-simple") != null) == $pg and (index("sqlcipher-simple") == null) == $pg)
+					'\'' "$build/dist-newstyle/cache/plan.json" >/dev/null || { echo "Ianus store plan mismatch" >&2; exit 1; }
+				fi
 				/usr/bin/cabal test "${project_options[@]}" -j1 ianus-unit --test-show-details=direct
 				binary=$(/usr/bin/cabal list-bin -v0 "${project_options[@]}" ianus:exe:ianus | tail -n 1)
 				[[ -n $binary && $(realpath -e -- "$binary") == "$(realpath -e -- "$build/dist-newstyle")/"* && -x $binary ]]
-				"$binary" version
+				banner=$("$binary" version)
+				printf "%s\n" "$banner"
+				if [[ $backend == postgresql || -f cabal.project.postgres ]]; then
+					[[ $banner == *"($backend)" ]] || { echo "Ianus backend mismatch" >&2; exit 1; }
+				fi
 				[[ $(sha256sum <"$lock") == "$hash" ]]
 				install -m 0600 "$lock" "$build/sources.lock"
 				install -m 0600 "$build/dist-newstyle/cache/plan.json" "$build/plan.json"
@@ -164,7 +257,7 @@ main() {
 			} 3>&-
 			printf "built %s\n" "${hash%% *}" >&3
 			cat "$lock" >&3
-		' build "$WORK/src" "$previous" >"$snapshot"
+		' build "$WORK/src" "$previous" "$backend" >"$snapshot"
 	IFS= read -r header <"$snapshot" || error 'Missing Ianus build source record'
 	if [[ $previous != none && $header == "unchanged $previous" ]]; then
 		printf 'Ianus %s and its prepared dependencies are already installed.\n' "$commit"
@@ -174,15 +267,25 @@ main() {
 	[[ $header == "built ${digest%% *}" ]] || error 'Invalid Ianus build source record'
 	((build_only == 0)) || return 0
 	[[ -f $BUILD_STATE/ianus && ! -L $BUILD_STATE/ianus ]] || error 'Missing build artifact'
+	check_storage /etc/ianus/ianus.toml /var/lib/ianus "$backend"
+	if [[ $backend == postgresql ]]; then
+		prepare_postgres_assets "$WORK/src"
+		if systemctl is-active --quiet ianus.service && [[ ! -s /etc/ianus/postgres-dsn ]]; then
+			error 'Active Ianus service requires /etc/ianus/postgres-dsn'
+		fi
+	fi
 	DESTDIR='' "$WORK/src/scripts/install.sh" "$BUILD_STATE/ianus"
 	systemd-sysusers /usr/local/lib/sysusers.d/ianus.conf
 	systemctl daemon-reload
 	systemctl try-restart ianus.service
 	digest=$(sha256sum <"$INSTALLED_BINARY")
 	stamp=$(mktemp "$WORK/installed-revision.XXXXXXXX")
-	printf '%s %s %s %s\n' "$commit" "${digest%% *}" "$compiler" "$cabal_version" >"$stamp"
+	printf '%s %s %s %s %s\n' "$commit" "${digest%% *}" "$compiler" "$cabal_version" "$backend" >"$stamp"
 	tail -n +2 "$snapshot" >>"$stamp"
 	mv -fT -- "$stamp" "$INSTALLED_REVISION"
+	if [[ $backend == postgresql ]]; then
+		printf '%s\n' 'Use /etc/ianus/postgres-dsn (root, 0600). Back up all three schemas and local state together.'
+	fi
 	printf 'Installed Ianus %s. Configure new installations before enabling ianus.service.\n' "$commit"
 }
 

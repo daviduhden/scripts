@@ -113,7 +113,7 @@ SimpleX Chat and SimpleXMQ from their respective master branches on every
 run. Older revisions retain their pinned archives.
 
 The updater skips a rebuild only when the Ianus commit, installed binary
-checksum, tool versions and freshly prepared source record all match
+checksum, backend, tool versions and freshly prepared source record all match
 `/var/lib/ianus-installed-revision`. Older stamps trigger one rebuild.
 `--build-only` always builds, runs unit tests and checks the binary version.
 It leaves the candidate, `sources.lock` and Cabal's `plan.json` in
@@ -132,6 +132,35 @@ For a new encrypted registry, set `storage.encrypt_links = true` before
 initialization and provision `links-key` through a systemd `LoadCredential`
 drop-in as described in Ianus INSTALL.md. This option does not convert an
 existing registry.
+
+#### Ianus with PostgreSQL
+
+Use the same option on every install and update. The default remains SQLite
+with optional SQLCipher. The selected upstream Ianus commit must support
+the PostgreSQL link registry as well as both SimpleX client stores.
+
+```sh
+sudo update-ianus --postgresql --build-only
+sudo update-ianus --postgresql
+```
+
+The updater uses Debian GHC, cabal-install, jq and libpq-dev. It selects
+`cabal.project.postgres` throughout the build and verifies the Cabal plan
+and binary. A fresh template sets `backend = "postgresql"`, `encrypted = false`
+and `encrypt_links = false` in `[storage]`. Existing TOML is preserved.
+Keep storage keys on individual lines as in the shipped template, with a
+quoted absolute directory. Unsupported layouts and backend mismatches stop
+deployment. A build-only run can target either backend.
+
+Provision a dedicated UTF-8 database and login with permission to create
+schemas. Configure the relays and place a single libpq connection string
+in `/etc/ianus/postgres-dsn` (root-owned, mode 0600). The installed service
+loads it as `postgres-dsn`. Review existing drop-ins for stale key mappings.
+Follow the [Ianus PostgreSQL guide](https://github.com/daviduhden/ianus/blob/main/docs/postgresql.md)
+for offline validation and first initialization before enabling the unit.
+Back up all three schemas at the same stop as the complete local state
+and binding. Keep a deployment with a local `links.sqlite3` on its original
+build until a separate offline migration has been verified.
 
 ### SimpleX SMP and XFTP
 
@@ -192,8 +221,7 @@ For an existing SMP/XFTP installation such as VPS3, run
 units, drop-ins, configuration ownership, identities and payloads, and skips
 binaries that match the release digest. Review the selected release's storage
 changes before updating. SMP journal installations need a separate migration
-before SimpleXMQ 7.1 or later. PostgreSQL-backed instances require a compatible
-PostgreSQL build and their own upgrade procedure.
+before SimpleXMQ 7.1 or later. Use the matching backend for every update.
 
 On VPS3, run `update-simplex-servers all --check` as the administrative user
 to compare the installed binaries with the selected release digests. Check mode
@@ -208,6 +236,52 @@ and can also republish their pages when the binaries are already current.
 Apache serves the refreshed files for both HTTPS and onion visitors without
 a reload. Review any commit-pinned `source_code` URLs in the INI files when
 changing releases.
+
+#### PostgreSQL for SMP and XFTP
+
+`--postgresql` selects the official `-postgres-ubuntu-24_04-` assets with
+the same release digest checks. Use `smp`, `xftp` or `all`. The first
+command below installs the binaries, disabled units and service accounts
+on a fresh host. Prepare PostgreSQL before running a setup command.
+
+```sh
+sudo update-simplex-servers all --postgresql
+# After provisioning both databases, initialize a new deployment once.
+sudo update-simplex-servers all --postgresql --setup-clearnet simplex.example.com
+```
+
+Setup also supports `--setup-tor` and `--setup-dual FQDN`. Use a local
+PostgreSQL server with peer authentication on the default Unix socket.
+Provision the following dedicated logins, databases and empty schemas.
+Each login must own its schema. The updater does not create database
+roles, databases or schemas. It checks access as the service user.
+
+| Target | Login | Database | Schema | PostgreSQL data |
+| --- | --- | --- | --- | --- |
+| SMP | `smp` | `smp_server_store` | `smp_server` | Queues and messages |
+| XFTP | `xftp` | `xftp_server_store` | `xftp_server` | File metadata |
+
+New INIs select `database` for both `store_queues` and `store_messages`
+or for `store_files`. New units authorize upward schema migrations on
+startup. XFTP payloads remain in `/srv/xftp`. Keep configuration, keys
+and local state together with consistent PostgreSQL backups. The updater's
+local snapshots exclude database contents.
+
+For updates, omit setup options. Existing INIs and units are preserved.
+A different storage mode requires an offline migration first. Keep
+the previous binary and database backup together until verification.
+
+```sh
+update-simplex-servers all --postgresql --check
+sudo update-simplex-servers all --postgresql
+sudo update-simplex-servers all --postgresql --build-master --build-only
+sudo update-simplex-servers all --postgresql --build-master
+```
+
+In PostgreSQL mode, `all` covers only SimpleXMQ. Chat Relay and Coturn
+are separate targets and reject this option. Master builds enable both
+`server_postgres` and `client_postgres`. Activation requires installed
+units. Add `--refresh-apache` explicitly for the VPS3 publisher.
 
 #### Build the latest master commit on VPS3
 

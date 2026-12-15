@@ -25,6 +25,7 @@ TOR_PENDING=''
 TOR_PREVIOUS=''
 PREVIOUS=''
 ACTIVATING=0
+POSTGRES=0
 
 log() { printf '%s [INFO] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*"; }
 warn() { printf '%s [WARN] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >&2; }
@@ -61,6 +62,9 @@ Install or update SimpleX services on Debian 13+ (amd64, arm64).
 New services remain disabled until configured and enabled.
 
 Options:
+  --postgresql      Use PostgreSQL for SMP queues/messages and XFTP metadata.
+                    Requires provisioned databases for setup. No conversion.
+                    With all, only SMP and XFTP are selected.
   --setup-clearnet FQDN   Initialize SMP/XFTP with a public DNS name.
   --setup-tor             Initialize SMP/XFTP as onion-only services.
                           Requires systemd IP filtering.
@@ -166,6 +170,57 @@ probe_onion() {
 SOCKS
 }
 
+# Missing keys default to memory. Reject mixed or duplicate store settings.
+check_store_ini() {
+	local server=$1 ini=$2
+	[[ -f $ini && ! -L $ini ]] || error "Unexpected INI path: $ini"
+	awk -v server="$server" -v pg="$POSTGRES" '
+		function matches(key) {
+			if (pg) return count[key] == 1 && value[key] == "database"
+			return count[key] == 0 || (count[key] == 1 && value[key] == "memory")
+		}
+		{
+			gsub(/^[[:space:]]+|[[:space:]]+$/, "")
+			if (/^\[/) { store = ($0 == "[STORE_LOG]"); next }
+			if (!store || !/^store_(queues|messages|files)[[:space:]]*=/) next
+			split($0, fields, /[[:space:]]*=[[:space:]]*/)
+			count[fields[1]]++
+			value[fields[1]] = fields[2]
+		}
+		END {
+			if (server == "smp") exit !(matches("store_queues") && matches("store_messages"))
+			exit !matches("store_files")
+		}
+	' "$ini" || error "Storage mismatch in $ini. Select the matching backend or migrate offline."
+}
+
+check_server_storage() {
+	local server=$1 ini=/etc/opt/simplex/smp-server.ini
+	if [[ $server == xftp ]]; then ini=/etc/opt/simplex-xftp/file-server.ini; fi
+	if [[ -e $ini || -L $ini ]]; then
+		check_store_ini "$server" "$ini"
+		if ((POSTGRES)) && [[ $server == smp && (-e /var/opt/simplex/messages || -e /var/opt/simplex/smp-server-messages.log) ]]; then
+			error 'SMP local messages require offline migration'
+		fi
+	elif ((POSTGRES)) && systemctl is-active --quiet "$server-server.service"; then
+		error "Cannot verify the active $server-server storage without its INI"
+	fi
+}
+
+# Upstream uses peer authentication and requires an existing schema.
+check_empty_schema() {
+	local server=$1 result
+	result=$(timeout 15s runuser -u "$server" -- env -i PATH=/usr/bin:/bin \
+		psql -XAtw -v ON_ERROR_STOP=1 -h /var/run/postgresql -U "$server" -d "$server"_server_store <<-SQL
+			SELECT count(*) FROM pg_catalog.pg_namespace n
+			WHERE n.nspname = '${server}_server' AND pg_catalog.pg_get_userbyid(n.nspowner) = current_user
+			AND NOT EXISTS (SELECT FROM pg_catalog.pg_class WHERE relnamespace = n.oid);
+		SQL
+	) ||
+		error "Cannot connect to the local $server PostgreSQL database"
+	[[ $result == 1 ]] || error "Expected an empty ${server}_server schema owned by $server"
+}
+
 setup_server() {
 	local server=$1 config_dir=$2 data_dir=$3 uid=$4 gid=$5 network=$6 public_host=$7
 	local name=$1-server ini='smp-server.ini' port=5223 hostname_file onion='' password='' line
@@ -224,6 +279,8 @@ UNIT
 		fi
 	fi
 
+	if ((POSTGRES)) && [[ ! -f $ini ]]; then check_empty_schema "$server"; fi
+
 	if [[ $network != clearnet ]]; then
 		configure_tor "$name" "$port"
 		hostname_file=$TOR_DATA/$name/hostname
@@ -268,6 +325,13 @@ UNIT
 			line=${line//"$INIT_STAGE/work/config"/"$config_dir"}
 			line=${line//"$INIT_STAGE/work/log"/"$data_dir"}
 			if [[ $line == "host = $cert_host" ]]; then line="host = $hosts"; fi
+			if ((POSTGRES)); then
+				case "$server:$line" in
+				'smp:store_queues = memory' | 'smp:store_messages = memory' | 'xftp:store_files = memory')
+					line="${line%memory}database"
+					;;
+				esac
+			fi
 			case "$server:$line" in
 			'smp:port = 5223,443' | 'smp:port = 443,5223') line='port = 5223' ;;
 			'xftp:[AUTH]')
@@ -277,6 +341,7 @@ UNIT
 			esac
 			printf '%s\n' "$line"
 		done <"$fresh_ini" >"$CONFIG_PENDING"
+		check_store_ini "$server" "$CONFIG_PENDING"
 		grep -Fxq "host = $hosts" "$CONFIG_PENDING" || error "Unexpected transport host in $ini"
 		grep -Fxq "port = $port" "$CONFIG_PENDING" || error "Unexpected transport port in $ini"
 		grep -Eq '^create_password = [^[:space:]]+$' "$CONFIG_PENDING" ||
@@ -354,7 +419,8 @@ prepare_directory() {
 }
 
 write_unit() {
-	local server=$1 account=$2 name=$3
+	local server=$1 account=$2 name=$3 migration_args=""
+	if ((POSTGRES)); then migration_args=" --confirm-migrations up"; fi
 	if [[ $server == chat-relay ]]; then
 		cat <<UNIT
 [Unit]
@@ -389,7 +455,7 @@ After=network.target
 Type=simple
 User=$account
 Group=$account
-ExecStart=$BIN_DIR/$name start +RTS -N -RTS
+ExecStart=$BIN_DIR/$name start$migration_args +RTS -N -RTS
 KillSignal=SIGINT
 TimeoutStopSec=infinity
 Restart=on-failure
@@ -491,11 +557,17 @@ replace_simplexmq() {
 	fi
 }
 
+server_asset() {
+	local suffix=""
+	if ((POSTGRES)); then suffix=-postgres; fi
+	printf '%s-server%s-ubuntu-24_04-%s\n' "$1" "$suffix" "$2"
+}
+
 publish_server() {
 	local server=$1 tag=$2 arch=$3 helper=$4 repo=$5 network=$6 public_host=$7 check=$8
 	local name="$1-server" unit_name="$1-server" account=$1 data=simplex asset url digest actual banner
 	local binary unit uid gid active=0 same=0 mode target options existing=0 current available
-	asset="$name-ubuntu-24_04-$arch"
+	asset=$(server_asset "$server" "$arch")
 	case "$server" in
 	xftp) data=simplex-xftp ;;
 	chat-relay)
@@ -542,6 +614,9 @@ publish_server() {
 		actual=$(sha256sum -- "$binary")
 		if [[ ${actual%% *} == "${digest#sha256:}" ]]; then same=1; fi
 	fi
+	if ((POSTGRES && ! same)) && [[ -n $network || ! -f $unit || ! -f $binary ]] && systemctl is-active --quiet "$unit_name.service"; then
+		error "Update active $name without --setup first to preserve the cold snapshot"
+	fi
 	if [[ $server != chat-relay && -z $network && -f $binary && -f $unit ]]; then
 		existing=1
 		if ((same)); then
@@ -555,13 +630,14 @@ publish_server() {
 			available=$(df -B1 --output=avail "$target" | tail -n 1)
 			((available >= 536870912)) || error "Insufficient space to stage $name at $target"
 		done
-		if [[ $server == smp ]] && dpkg --compare-versions "${tag#v}" ge 7.1.0; then
+		if ((! POSTGRES)) && [[ $server == smp ]] && dpkg --compare-versions "${tag#v}" ge 7.1.0; then
 			if [[ -d /var/opt/simplex/messages ]] ||
 				grep -Eq '^[[:space:]]*store_(queues|messages)[[:space:]]*=[[:space:]]*(journal|database)' /etc/opt/simplex/smp-server.ini; then
 				error 'SMP requires a separate storage migration before this update'
 			fi
 		fi
 	fi
+	if [[ $server != chat-relay ]]; then check_server_storage "$server"; fi
 	if ((same == 0)); then
 		fetch "$url" "$WORK/download" || error "Download failed for $asset"
 		actual=$(sha256sum -- "$WORK/download")
@@ -671,9 +747,9 @@ refresh_apache() {
 # The compiler and upstream build hooks run with a transient, unprivileged
 # identity. Keep services running during the build and cap its resource use.
 build_master() {
-	local build_only=$1 commit remote_ref server binary data ini artifact banner version
+	local build_only=$1 publish=$2 commit remote_ref server binary data ini artifact banner version digest record
 	local build_dir=/var/lib/private/simplexmq-build
-	local -a servers=("${@:2}") targets=() updates=()
+	local -a servers=("${@:3}") targets=() updates=()
 	local -A versions=()
 
 	require_cmd git
@@ -683,12 +759,22 @@ build_master() {
 		error 'Unexpected SimpleXMQ master reference'
 	for server in "${servers[@]}"; do
 		binary=$BIN_DIR/$server-server
+		record=/var/lib/simplexmq-$server-postgresql-revision
+		if ((build_only)); then
+			targets+=("exe:$server-server")
+			updates+=("$server")
+			continue
+		fi
+		[[ -f $binary && ! -L $binary && -f $UNIT_DIR/$server-server.service ]] ||
+			error "Master activation requires an installed $server-server"
 		banner=$(timeout 15s runuser -u nobody -- "$binary" --version) ||
 			error "Could not determine the installed build of $server-server"
-		if [[ $banner == *" / ${commit:0:7}" ]]; then
+		digest=$(sha256sum <"$binary")
+		if [[ $banner == *" / ${commit:0:7}" ]] &&
+			{ ((! POSTGRES)) || [[ -f $record && ! -L $record && $(<"$record") == "$commit ${digest%% *}" ]]; }; then
 			version=$(sed -nE '1s/.* v([0-9]+([.][0-9]+){2,3}) .*/\1/p' <<<"$banner")
 			[[ -n $version ]] || error "Unexpected version banner for $server-server"
-			if ((! build_only)); then refresh_apache "$server" "$version" "$commit"; fi
+			if ((publish)); then refresh_apache "$server" "$version" "$commit"; fi
 		else
 			targets+=("exe:$server-server")
 			updates+=("$server")
@@ -720,8 +806,8 @@ build_master() {
 			export TMPDIR="$STATE_DIRECTORY/tmp"
 			mkdir -p "$TMPDIR"
 			cd "$STATE_DIRECTORY"
-			repo=$1 commit=$2
-			shift 2
+			repo=$1 commit=$2 postgres=$3
+			shift 3
 			if [[ ! -d src/.git ]]; then git init -q src; fi
 			cd src
 			git fetch --no-tags --depth=1 "$repo" "$commit"
@@ -732,23 +818,30 @@ build_master() {
 			build=$(mktemp -d "$STATE_DIRECTORY/build.${commit:0:12}.XXXXXXXX")
 			trap '\''rm -rf -- "$build"'\'' EXIT
 			git submodule update --init --recursive --depth 1
-			# Use the exact dependency and gitlink from upstream. A recursive
-			# clone pulls legacy SQLCipher history rejected by Kicksecure.
-			sqlcipher_repo=https://github.com/simplex-chat/direct-sqlcipher.git
-			sqlcipher_dep="$STATE_DIRECTORY/direct-sqlcipher"
-			if [[ ! -d $sqlcipher_dep/.git ]]; then git init -q "$sqlcipher_dep"; fi
-			dependency=$(sed -n "/location:.*direct-sqlcipher[.]git/{n;s/^[[:space:]]*tag:[[:space:]]*//;p;}" cabal.project)
-			[[ $dependency =~ ^[0-9a-f]{40}$ ]]
-			git -C "$sqlcipher_dep" fetch --no-tags --depth=1 "$sqlcipher_repo" "$dependency"
-			git -C "$sqlcipher_dep" checkout --detach "$dependency"
-			gitlink=$(git -C "$sqlcipher_dep" rev-parse HEAD:sqlcipher)
-			[[ $gitlink =~ ^[0-9a-f]{40}$ ]]
-			[[ -d $sqlcipher_dep/sqlcipher/.git ]] || git init -q "$sqlcipher_dep/sqlcipher"
-			git -C "$sqlcipher_dep/sqlcipher" fetch --no-tags --depth=1 https://github.com/sqlcipher/sqlcipher.git "$gitlink"
-			git -C "$sqlcipher_dep/sqlcipher" checkout --detach "$gitlink"
-			sed -E "/^packages: [.]$/s|$| ../direct-sqlcipher|; /^source-repository-package$/ {N; N; /location: https:\/\/github[.]com\/simplex-chat\/direct-sqlcipher[.]git$/ {N; d;};}" \
-				cabal.project >cabal.project.build
-			grep -Fxq "packages: . ../direct-sqlcipher" cabal.project.build
+			if ((postgres)); then
+				# Cabal fetches source-repository packages even when unused.
+				sed -E "/^source-repository-package$/ {N; N; /location: https:\/\/github[.]com\/simplex-chat\/(direct-sqlcipher|sqlcipher-simple)[.]git$/ {N; d;};}" \
+					cabal.project >cabal.project.build
+				printf "\npackage simplexmq\n    flags: +server_postgres +client_postgres\n" >>cabal.project.build
+			else
+				# Use the exact dependency and gitlink from upstream. A recursive
+				# clone pulls legacy SQLCipher history rejected by Kicksecure.
+				sqlcipher_repo=https://github.com/simplex-chat/direct-sqlcipher.git
+				sqlcipher_dep="$STATE_DIRECTORY/direct-sqlcipher"
+				if [[ ! -d $sqlcipher_dep/.git ]]; then git init -q "$sqlcipher_dep"; fi
+				dependency=$(sed -n "/location:.*direct-sqlcipher[.]git/{n;s/^[[:space:]]*tag:[[:space:]]*//;p;}" cabal.project)
+				[[ $dependency =~ ^[0-9a-f]{40}$ ]]
+				git -C "$sqlcipher_dep" fetch --no-tags --depth=1 "$sqlcipher_repo" "$dependency"
+				git -C "$sqlcipher_dep" checkout --detach "$dependency"
+				gitlink=$(git -C "$sqlcipher_dep" rev-parse HEAD:sqlcipher)
+				[[ $gitlink =~ ^[0-9a-f]{40}$ ]]
+				[[ -d $sqlcipher_dep/sqlcipher/.git ]] || git init -q "$sqlcipher_dep/sqlcipher"
+				git -C "$sqlcipher_dep/sqlcipher" fetch --no-tags --depth=1 https://github.com/sqlcipher/sqlcipher.git "$gitlink"
+				git -C "$sqlcipher_dep/sqlcipher" checkout --detach "$gitlink"
+				sed -E "/^packages: [.]$/s|$| ../direct-sqlcipher|; /^source-repository-package$/ {N; N; /location: https:\/\/github[.]com\/simplex-chat\/direct-sqlcipher[.]git$/ {N; d;};}" \
+					cabal.project >cabal.project.build
+				grep -Fxq "packages: . ../direct-sqlcipher" cabal.project.build
+			fi
 			if [[ ! -f $CABAL_DIR/config ]]; then cabal user-config init; fi
 			sed -i "s|http://hackage.haskell.org/|https://hackage.haskell.org/|" "$CABAL_DIR/config"
 			cabal update --project-file=cabal.project.build
@@ -759,12 +852,18 @@ build_master() {
 			chmod 0755 "$STATE_DIRECTORY/bin/ghc"
 			cabal build --builddir="$build" --project-file=cabal.project.build --with-compiler="$STATE_DIRECTORY/bin/ghc" \
 				-j1 --disable-optimization "$@"
+			if ((postgres)); then
+				jq -e '\''
+					[."install-plan"[] | select(."pkg-name" == "simplexmq")] |
+					length > 0 and all(.[]; .flags.server_postgres == true and .flags.client_postgres == true)
+				'\'' "$build/cache/plan.json" >/dev/null || { echo "SimpleXMQ PostgreSQL plan mismatch" >&2; exit 1; }
+			fi
 			for target in "$@"; do
 				binary=$(cabal list-bin -v0 --builddir="$build" --project-file=cabal.project.build --with-compiler="$STATE_DIRECTORY/bin/ghc" --disable-optimization "$target" | tail -n 1)
 				[[ -n $binary && $(realpath -e -- "$binary") == "$(realpath -e -- "$build")/"* && -x $binary ]]
 				install -m 0755 "$binary" "$STATE_DIRECTORY/${target#exe:}"
 			done
-		' build "$REPO.git" "$commit" "${targets[@]}" ||
+		' build "$REPO.git" "$commit" "$POSTGRES" "${targets[@]}" ||
 		error 'Master build failed. See journalctl -u simplexmq-build.service'
 
 	# Validate every artifact before stopping either service.
@@ -793,8 +892,10 @@ build_master() {
 			data=simplex-xftp
 			ini='file-server.ini'
 		fi
-		# This deployment path has only been reviewed for the in-memory SMP store.
-		if [[ $server == smp ]] && { [[ -d /var/opt/simplex/messages ]] ||
+		[[ -f $binary && ! -L $binary && -f $UNIT_DIR/$server-server.service ]] ||
+			error "Master activation requires an installed $server-server"
+		check_server_storage "$server"
+		if ((! POSTGRES)) && [[ $server == smp ]] && { [[ -d /var/opt/simplex/messages ]] ||
 			grep -Eq '^[[:space:]]*store_(queues|messages)[[:space:]]*=[[:space:]]*(journal|database)' "/etc/opt/$data/$ini"; }; then
 			error 'SMP requires a separate storage migration review'
 		fi
@@ -803,7 +904,13 @@ build_master() {
 		chown --reference="$binary" "$PENDING"
 		chmod --reference="$binary" "$PENDING"
 		replace_simplexmq "$binary" "/etc/opt/$data" "/var/opt/$data" "$server-server.service" "/etc/opt/$data/$ini" "$commit"
-		refresh_apache "$server" "${versions[$server]}" "$commit"
+		if ((POSTGRES)); then
+			digest=$(sha256sum <"$binary")
+			record=$(mktemp /var/lib/.simplexmq-revision.XXXXXXXX)
+			printf '%s %s\n' "$commit" "${digest%% *}" >"$record"
+			mv -Tf -- "$record" "/var/lib/simplexmq-$server-postgresql-revision"
+		fi
+		if ((publish)); then refresh_apache "$server" "${versions[$server]}" "$commit"; fi
 	done
 }
 
@@ -963,6 +1070,7 @@ main() {
 				shift
 			fi
 			;;
+		--postgresql) POSTGRES=1 ;;
 		--build-master) master=1 ;;
 		--build-only) build_only=1 ;;
 		--check) check=1 ;;
@@ -986,6 +1094,9 @@ main() {
 		esac
 		shift
 	done
+	if ((POSTGRES)) && [[ $selection == chat-relay || $selection == webrtc ]]; then
+		error '--postgresql applies to SimpleXMQ smp, xftp and all only'
+	fi
 	if [[ -n $network && ($selection == chat-relay || $selection == webrtc) ]]; then
 		error 'Network setup options apply to SMP and XFTP only'
 	fi
@@ -998,7 +1109,7 @@ main() {
 		if ((check)) || [[ -n $network || -n $requested || $selection == webrtc ]]; then
 			error '--build-master requires an existing SimpleX deployment'
 		fi
-		if ((! build_only)) && [[ $selection != chat-relay ]]; then refresh=1; fi
+		if ((! build_only && ! POSTGRES)) && [[ $selection != chat-relay ]]; then refresh=1; fi
 	fi
 
 	if ((refresh)) && [[ -n $network || $selection == chat-relay || $selection == webrtc ]]; then
@@ -1044,6 +1155,21 @@ main() {
 		for command_name in curl perl sha256sum runuser useradd systemctl cmp timeout; do
 			require_cmd "$command_name"
 		done
+		if ((! build_only)) && [[ $selection != chat-relay ]]; then
+			for server in "${servers[@]}"; do check_server_storage "$server"; done
+		fi
+		if ((POSTGRES)); then
+			ensure_packages libpq5
+			if ((master)); then
+				require_cmd jq
+				ensure_packages libpq-dev
+			fi
+			if [[ -n $network ]]; then
+				ensure_packages postgresql-client
+				require_cmd psql
+			fi
+			warn 'Back up PostgreSQL separately. Local recovery snapshots exclude database contents.'
+		fi
 		if [[ -n $network ]]; then require_cmd openssl; fi
 		if [[ $network == tor || $network == dual ]]; then require_cmd tor; fi
 		ensure_packages ca-certificates libgmp10 libssl3t64 zlib1g
@@ -1060,8 +1186,8 @@ main() {
 	fi
 	if ((master)); then
 		WORK=$(mktemp -d /tmp/update-simplex-servers.XXXXXXXX)
-		if [[ $selection != chat-relay ]]; then build_master "$build_only" "${servers[@]}"; fi
-		if [[ $selection == all || $selection == chat-relay ]]; then build_relay_master "$build_only"; fi
+		if [[ $selection != chat-relay ]]; then build_master "$build_only" "$refresh" "${servers[@]}"; fi
+		if ((! POSTGRES)) && [[ $selection == all || $selection == chat-relay ]]; then build_relay_master "$build_only"; fi
 		return
 	fi
 	if [[ $network == tor ]]; then

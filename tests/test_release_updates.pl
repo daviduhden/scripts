@@ -664,4 +664,83 @@ subtest 'argon local reviewed scripts require matching digest' => sub {
     }
 };
 
+subtest 'SimpleXMQ backend selection stays separate from migration' => sub {
+    my $root   = new_tempdir('simplex-store-');
+    my $script = 'debian/update-simplex-servers.bash';
+    my $result = run_shell( $root, $script, <<'BASH' );
+server_asset smp x86-64
+POSTGRES=1
+server_asset xftp aarch64
+write_unit smp smp smp-server
+BASH
+    is( $result->{returncode}, 0, 'render server choices offline' );
+    like(
+        $result->{stdout},
+        qr/^smp-server-ubuntu-24_04-x86-64$/m,
+        'ordinary SMP asset'
+    );
+    like(
+        $result->{stdout},
+        qr/^xftp-server-postgres-ubuntu-24_04-aarch64$/m,
+        'PostgreSQL XFTP asset'
+    );
+    like(
+        $result->{stdout},
+        qr/start --confirm-migrations up /,
+        'upward migrations in new unit'
+    );
+    my $smp = "store_queues = database\nstore_messages = database\n";
+
+    for my $case (
+        [ 'smp',  1, $smp,                               0 ],
+        [ 'smp',  0, $smp,                               1 ],
+        [ 'smp',  1, "store_queues = database\n",        1 ],
+        [ 'smp',  1, $smp . "store_messages = memory\n", 1 ],
+        [ 'xftp', 1, "store_files = database\n",         0 ],
+        [ 'xftp', 0, "store_files = database\n",         1 ],
+        [ 'xftp', 1, "# store_files = database\n",       1 ],
+        [ 'xftp', 0, "store_files = memory\n",           0 ],
+      )
+    {
+        my ( $server, $pg, $settings, $status ) = @{$case};
+        write_file( "$root/server.ini", "[STORE_LOG]\n$settings" );
+        $result = run_shell(
+            $root, $script,
+            'POSTGRES=$PG; check_store_ini "$SERVER" "$TEST_ROOT/server.ini"',
+            PG     => $pg,
+            SERVER => $server
+        );
+        is( $result->{returncode}, $status, "$server selection pg=$pg" );
+    }
+};
+
+subtest 'Ianus PostgreSQL deployment assets and storage preflight' => sub {
+    my $root   = new_tempdir('ianus-store-');
+    my $script = 'debian/update-ianus.bash';
+    my $site   = "$root/config/ianus.toml";
+    my $unit   = "$root/contrib/systemd/ianus.service";
+    write_file( $site,
+"[storage]\ndirectory = \"$root\"\nencrypted = true\nencrypt_links = false\n"
+    );
+    write_file( $unit, "[Service]\nLoadCredential=db-key:/etc/ianus/db-key\n" );
+    my $result = run_shell( $root, $script, <<'BASH' );
+check_storage "$TEST_ROOT/config/ianus.toml" "$TEST_ROOT" sqlite
+prepare_postgres_assets "$TEST_ROOT"
+check_storage "$TEST_ROOT/config/ianus.toml" "$TEST_ROOT" postgresql
+BASH
+    is( $result->{returncode}, 0, 'validated generated template' )
+      or diag $result->{stderr};
+    like(
+        slurp($unit),
+        qr{^LoadCredential=postgres-dsn:/etc/ianus/postgres-dsn$}m,
+        'DSN credential mapping'
+    );
+    my $check = 'check_storage "$TEST_ROOT/config/ianus.toml" "$TEST_ROOT"';
+    $result = run_shell( $root, $script, "$check sqlite" );
+    isnt( $result->{returncode}, 0, 'refuses default build over PostgreSQL' );
+    write_file("$root/links.sqlite3.established");
+    $result = run_shell( $root, $script, "$check postgresql" );
+    isnt( $result->{returncode}, 0, 'refuses legacy link archive marker' );
+};
+
 done_testing();

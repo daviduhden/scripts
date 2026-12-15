@@ -316,12 +316,19 @@ Use a fresh Cabal project build directory for each SimpleXMQ checkout.
 The embedded Git revision can otherwise survive an incremental build. Keep
 Cabal's dependency store separate. For Ianus, install missing Debian GHC and
 Cabal packages before checking their executables, then compare the revision,
-binary checksum and Debian tool versions, then verify the freshly prepared
+binary checksum, backend and Debian tool versions, then verify the freshly prepared
 `vendor/current/sources.lock` against its snapshot name and installed record.
 Check both SimpleX entries. Only use the preparation script digest for older
 projects with the pinned vendor layout. Scope GHCRTS to the build command
 so the unit tests and version probe use compiled defaults. Compile the
 integration suite but reserve its execution for a private lab.
+
+For PostgreSQL, exercise release asset names and INI mismatches with
+`prove tests/test_release_updates.pl`. Check the actual Cabal flags in
+the transient unit. SimpleXMQ servers require server_postgres in addition
+to client_postgres. Ianus uses its own project file for every Cabal step.
+A matching version banner cannot distinguish SimpleXMQ server backends.
+Bind a PostgreSQL master skip to both the full commit and binary digest.
 
 For SimpleX master builds, read the final line from quiet Cabal list-bin
 output and verify its canonical path belongs to the current build directory.

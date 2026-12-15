@@ -84,9 +84,18 @@ Run Ianus source preparation before deciding to skip a build. Both SimpleX
 master branches can advance independently of the Ianus revision. Keep the
 installed source record separate from candidates produced by `--build-only`.
 Only restart a previously active Ianus service after successful installation.
+Treat `--postgresql` as a build and deployment choice. Include the backend
+in the Ianus revision stamp and check all three packages before publishing.
+Use the PostgreSQL credential in the packaged unit and preserve site TOML.
+Reject an existing SQLite link archive even with PostgreSQL chat and agent
+schemas. Keep build-only independent of installed state.
 
 `update-simplex-servers` tracks SimpleXMQ for `smp`, `xftp`, and `all`,
-and SimpleX Chat for `chat-relay`. In master mode, `all` also updates an
+and SimpleX Chat for `chat-relay`. With `--postgresql`, `all` selects
+only SMP and XFTP. Check both STORE_LOG modes for SMP and store_files
+for XFTP before activation. Keep PostgreSQL backups separate from local
+snapshots and Apache publication explicit in this mode.
+In default master mode, `all` also updates an
 existing Chat Relay using its own transient build unit and offline migration
 rehearsal. Its installed revision record binds the commit to the binary hash. Keep
 release assets and architecture

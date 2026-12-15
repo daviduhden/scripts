@@ -138,8 +138,10 @@ description: >-
   timestamped backup.
 - `debian/update-simplex-servers.bash` verifies official asset digests and
   probes the staged server as an unprivileged user. Keep existing SimpleX
-  units and data intact. Restart only an active service and restore its
-  prior binary if activation fails. Keep Tor provisioning opt-in. The
+  units and data intact. Restart only a previously active service on update.
+  If a candidate may have migrated data, leave the failed unit stopped for
+  recovery review. For new PostgreSQL setups, require an empty schema owned
+  by the service account. Never switch existing STORE_LOG modes in place. Keep Tor provisioning opt-in. The
   upstream initializer can clear configuration and data directories, so
   require empty directories for first initialization and pass disposable
   paths through the upstream server's environment variables. Publish the

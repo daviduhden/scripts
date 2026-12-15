@@ -356,3 +356,5 @@ do not claim completion if it was skipped or failed.
 In diagnostics after a multiline `bash -c` block, use a sentence break
 before log or journal instructions. The correctness command probe can
 interpret text after a quoted semicolon as a command on Debian-family hosts.
+Pass multiline SQL to psql through a heredoc. The Debian command probe can
+misread continuation lines of a quoted SQL argument as shell commands.
