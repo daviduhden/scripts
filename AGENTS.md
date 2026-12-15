@@ -86,7 +86,10 @@ installed source record separate from candidates produced by `--build-only`.
 Only restart a previously active Ianus service after successful installation.
 
 `update-simplex-servers` tracks SimpleXMQ for `smp`, `xftp`, and `all`,
-and SimpleX Chat for `chat-relay`. Keep release assets and architecture
+and SimpleX Chat for `chat-relay`. In master mode, `all` also updates an
+existing Chat Relay using its own transient build unit and offline migration
+rehearsal. Its installed revision record binds the commit to the binary hash. Keep
+release assets and architecture
 spellings tied to their upstream repositories. For SimpleXMQ, select numeric
 tags semantically across all GitHub release pages, including numeric tags
 marked prerelease, while excluding draft and development releases. Updates
@@ -145,7 +148,7 @@ Keep the guard retryable across an interrupted package installation.
 - `tests-format/validate-perl.sh` checks syntax, Perl::Critic, and formatting;
   only `--format` rewrites sources. `validate-python.sh` validates external
   Python trees with Ruff; `make test-python` also runs it on this tree. Ruff
-  is required only when Python files exist; project tools remain in Perl.
+  is required only when Python files exist.
 - Platform CI runs shellcheck in strict mode, so shellcheck info and warning
   findings must be fixed rather than suppressed. Restricted-PATH tests must
   provide every external command the validators call; OpenBSD has no `printf`
@@ -160,7 +163,8 @@ Keep the guard retryable across an interrupted package installation.
 - Reuse the existing helper names and patterns instead of adding a second
   logging, elevation, or install mechanism.
 - Most scripts do not implement `--help`; do not assume it exists.
-- Do not introduce Python code. Do not embed Perl source in Bash, sh, or Perl
+- Keep Python confined to the standalone SimpleX Relay migration check.
+  Do not embed Python in shell scripts. Do not embed Perl source in Bash, sh, or Perl
   scripts with `-c`, `-e`, `-n`, or a heredoc. Use native shell tools or a
   standalone Perl helper program. A helper must be installed by the relevant
   Makefile target and discovered relative to the invoking script. Existing

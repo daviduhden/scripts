@@ -645,9 +645,13 @@ subtest 'shell install restores attribute after copy failure' => sub {
     );
 };
 
-subtest 'no Python source files are present' => sub {
+subtest 'Python is confined to the Relay helper' => sub {
     my @files = find_files( $REPO, qr{\.py\z} );
-    is_deeply( \@files, [], 'no Python source files remain' );
+    is_deeply(
+        \@files,
+        ['debian/simplex-relay-check.py'],
+        'only the Relay migration checker uses Python'
+    );
 };
 
 subtest 'install loop stops at first failure' => sub {

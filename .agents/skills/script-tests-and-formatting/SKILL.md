@@ -55,6 +55,8 @@ On Linux, profile release extraction with the GNU time formula's
 path so the host command probe only checks commands resolved through PATH.
 The Linux workflow installs Ruff with Homebrew when the checkout contains Python sources;
 offline Perl tooling tests use mocked Ruff and temporary Python fixtures.
+The tooling regression allows only the standalone Debian SimpleX Relay
+migration checker as a Python source in the repository.
 The Linux knfmt installer runs the upstream build unprivileged and uses
 system install(1) for the binary and manual page.
 The native Windows workflow exercises installation and reinstall under

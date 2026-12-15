@@ -47,6 +47,7 @@ DEBIAN_SCRIPTS = \
 	debian/update-signify.bash \
 	debian/update-ianus.bash \
 	debian/update-simplex-servers.bash \
+	debian/simplex-relay-check.py \
 	debian/update-xd-torrent.bash \
 	debian/update-xerj.bash \
 	debian/ai-purge-history.bash \

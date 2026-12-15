@@ -322,3 +322,12 @@ Check both SimpleX entries. Only use the preparation script digest for older
 projects with the pinned vendor layout. Scope GHCRTS to the build command
 so the unit tests and version probe use compiled defaults. Compile the
 integration suite but reserve its execution for a private lab.
+
+For SimpleX master builds, read the final line from quiet Cabal list-bin
+output and verify its canonical path belongs to the current build directory.
+Use the pinned SQLCipher gitlink for the Relay, then rehearse migrations on
+a verified offline copy before starting it on production state. Avoid
+GHCRTS on Cabal commands that can launch dependency Setup executables.
+Install `debian/simplex-relay-check.py` alongside the Debian updater and
+locate it relative to the resolved updater path. The Python helper checks
+both rehearsal databases in read-only mode against their cold copies.

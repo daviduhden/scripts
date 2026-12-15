@@ -67,8 +67,8 @@ Options:
   --setup-dual FQDN       Initialize SMP/XFTP with public and onion addresses.
                           Tor modes install Tor from APT if needed.
                           All setup modes start and enable the selected units.
-  --build-master    Build the current master commit for existing SMP/XFTP and
-                    publish the generated Apache pages after activation.
+  --build-master    Build master for existing services. With all, update SMP,
+                    XFTP and Chat Relay. Publish SMP/XFTP pages after activation.
   --build-only      With --build-master, build and verify without activation.
   --check           Compare installed binaries with verified release metadata.
   --refresh-apache  Publish the generated pages on an existing VPS3 deployment.
@@ -92,7 +92,8 @@ cleanup() {
 	if [[ -n $WORK ]]; then
 		rm -f -- "$WORK/release.json" "$WORK/download" "$WORK/tor-block" \
 			"$WORK/network-policy" "$WORK/init.log" "$WORK/release-headers" \
-			"$WORK"/release-page.* "$WORK/smp-server" "$WORK/xftp-server"
+			"$WORK"/release-page.* "$WORK/smp-server" "$WORK/xftp-server" \
+			"$WORK/relay-options" "$WORK/relay-installed-revision"
 		rmdir -- "$WORK"
 	fi
 }
@@ -711,7 +712,7 @@ build_master() {
 		--property=ProtectSystem=strict --property=ProtectHome=yes \
 		--property=ExecPaths=/var/lib/simplexmq-build \
 		--property=PrivateTmp=yes --property=PrivateDevices=yes \
-		--property=MemoryHigh=880M --property=MemoryMax=950M \
+		--property=MemoryHigh=1800M --property=MemoryMax=2200M \
 		--property=CPUQuota=100% --property=CPUWeight=10 --property=TasksMax=96 --property=Nice=15 \
 		--property=RuntimeMaxSec=3h /bin/bash -euo pipefail -c '
 			export HOME="$STATE_DIRECTORY" CABAL_DIR="$STATE_DIRECTORY/cabal" LC_ALL=C
@@ -753,13 +754,14 @@ build_master() {
 			cabal update --project-file=cabal.project.build
 			# Limit GHC heap growth without passing RTS flags to build probes.
 			mkdir -p "$STATE_DIRECTORY/bin"
-			printf "%s\n" "#!/bin/sh" "exec /usr/bin/ghc +RTS -A4m -F1.2 -M700m -RTS \"\$@\"" \
+			printf "%s\n" "#!/bin/sh" "exec /usr/bin/ghc +RTS -A4m -c -M1400m -RTS \"\$@\"" \
 				>"$STATE_DIRECTORY/bin/ghc"
 			chmod 0755 "$STATE_DIRECTORY/bin/ghc"
 			cabal build --builddir="$build" --project-file=cabal.project.build --with-compiler="$STATE_DIRECTORY/bin/ghc" \
 				-j1 --disable-optimization "$@"
 			for target in "$@"; do
-				binary=$(cabal list-bin --builddir="$build" --project-file=cabal.project.build --with-compiler="$STATE_DIRECTORY/bin/ghc" --disable-optimization "$target")
+				binary=$(cabal list-bin -v0 --builddir="$build" --project-file=cabal.project.build --with-compiler="$STATE_DIRECTORY/bin/ghc" --disable-optimization "$target" | tail -n 1)
+				[[ -n $binary && $(realpath -e -- "$binary") == "$(realpath -e -- "$build")/"* && -x $binary ]]
 				install -m 0755 "$binary" "$STATE_DIRECTORY/${target#exe:}"
 			done
 		' build "$REPO.git" "$commit" "${targets[@]}" ||
@@ -804,6 +806,129 @@ build_master() {
 		refresh_apache "$server" "${versions[$server]}" "$commit"
 	done
 }
+
+# Update an existing relay without reusing project objects from another commit.
+build_relay_master() (
+	local build_only=$1 binary=$BIN_DIR/simplex-chat-relay unit=simplex-relay.service
+	local state=/var/lib/private/simplex-relay-build commit ref digest candidate
+	local revision=/var/lib/simplex-relay-installed-revision
+	local backup='' check='' staged='' override='' stopped=0 activated=0
+	trap '
+		rm -f -- "$staged"
+		if [[ -n $check ]]; then rm -rf -- "$check"; fi
+		if [[ -n $override ]]; then rm -f -- "$override"; systemctl daemon-reload; fi
+		if [[ $stopped == 1 && $activated == 0 ]]; then systemctl start "$unit"; fi
+	' EXIT
+
+	[[ -x $binary && -f $UNIT_DIR/$unit ]] || error 'Expected an existing Chat Relay installation'
+	for command_name in git ghc cabal systemd-run; do require_cmd "$command_name"; done
+	read -r commit ref < <(timeout 60s git -C / ls-remote --exit-code "$CHAT_REPO.git" refs/heads/master) ||
+		error 'Could not resolve SimpleX Chat master'
+	[[ $commit =~ ^[0-9a-f]{40}$ && $ref == refs/heads/master ]] || error 'Unexpected SimpleX Chat master reference'
+	digest=$(sha256sum <"$binary")
+	if [[ -f $revision && $(<"$revision") == "$commit ${digest%% *}" ]]; then
+		log "Chat Relay already matches master at $commit"
+		return 0
+	fi
+	(($(df -B1 --output=avail /var/lib | tail -n 1) >= 10737418240)) ||
+		error 'Chat Relay builds require at least 10 GiB of free space'
+	ensure_packages build-essential libffi-dev libgmp-dev libncurses-dev libnuma-dev libssl-dev zlib1g-dev
+	# shellcheck disable=SC2016 # Expanded inside the transient service.
+	systemd-run --unit=simplex-relay-build --wait --collect --expand-environment=no \
+		-p DynamicUser=yes -p StateDirectory=simplex-relay-build -p StateDirectoryMode=0700 \
+		-p ProtectSystem=strict -p ProtectHome=yes -p PrivateTmp=yes -p PrivateDevices=yes \
+		-p ExecPaths=/var/lib/simplex-relay-build -p CPUQuota=100% -p Nice=15 \
+		-p MemoryMax=5G -p MemorySwapMax=0 -p OOMPolicy=kill -p RuntimeMaxSec=3h \
+		/bin/bash -euo pipefail -c '
+			export HOME="$STATE_DIRECTORY" CABAL_DIR="$STATE_DIRECTORY/cabal" LC_ALL=C.UTF-8
+			unset GHCRTS
+			work=$(mktemp -d "$STATE_DIRECTORY/src.XXXXXXXX")
+			trap '\''rm -rf -- "$work"'\'' EXIT
+			export TMPDIR="$work/tmp"
+			mkdir "$TMPDIR"
+			cd "$work"
+			git init -q
+			git fetch --depth=1 --no-tags "$1" "$2"
+			git checkout --detach "$2"
+			[[ $(git rev-parse HEAD) == "$2" ]]
+			# Fetch the pinned native dependency without unrelated legacy history.
+			dep=$(sed -n "/location:.*direct-sqlcipher[.]git/{n;s/^[[:space:]]*tag:[[:space:]]*//;p;}" cabal.project)
+			[[ $dep =~ ^[0-9a-f]{40}$ ]]
+			git init -q sqlcipher-dep
+			git -C sqlcipher-dep fetch --depth=1 --no-tags https://github.com/simplex-chat/direct-sqlcipher.git "$dep"
+			git -C sqlcipher-dep checkout --detach "$dep"
+			gitlink=$(git -C sqlcipher-dep rev-parse HEAD:sqlcipher)
+			[[ $gitlink =~ ^[0-9a-f]{40}$ ]]
+			git init -q sqlcipher-dep/sqlcipher
+			git -C sqlcipher-dep/sqlcipher fetch --depth=1 --no-tags https://github.com/sqlcipher/sqlcipher.git "$gitlink"
+			git -C sqlcipher-dep/sqlcipher checkout --detach "$gitlink"
+			sed -E "/^packages: [.]$/s|$| sqlcipher-dep|; /^source-repository-package$/ {N; N; /location: https:\/\/github[.]com\/simplex-chat\/direct-sqlcipher[.]git$/ {N; d;};}" cabal.project >cabal.project.build
+			grep -Fxq "packages: . sqlcipher-dep" cabal.project.build
+			if [[ ! -f $CABAL_DIR/config ]]; then /usr/bin/cabal user-config init; fi
+			sed -i "s|http://hackage.haskell.org/|https://hackage.haskell.org/|" "$CABAL_DIR/config"
+			opts=(--project-file=cabal.project.build --with-compiler=/usr/bin/ghc --disable-optimization)
+			/usr/bin/cabal update --project-file=cabal.project.build
+			/usr/bin/cabal build "${opts[@]}" -j1 exe:simplex-chat
+			bin=$(/usr/bin/cabal list-bin -v0 "${opts[@]}" exe:simplex-chat | tail -n 1)
+			[[ -n $bin && $(realpath -e -- "$bin") == "$(realpath -e -- "$work/dist-newstyle")/"* && -x $bin ]]
+			install -m 0755 "$bin" "$work/candidate"
+			mv -fT "$work/candidate" "$STATE_DIRECTORY/candidate"
+			printf "%s\n" "$2" >"$STATE_DIRECTORY/revision"
+		' build "$CHAT_REPO.git" "$commit" || error 'Chat Relay build failed; see journalctl -u simplex-relay-build.service'
+	candidate=$state/candidate
+	[[ -f $candidate && ! -L $candidate && $(<"$state/revision") == "$commit" ]] || error 'Missing verified relay candidate'
+	staged=$(mktemp "$BIN_DIR/.simplex-chat-relay.XXXXXXXX")
+	install -m 0755 "$candidate" "$staged"
+	runuser -u relay -- "$staged" --help >"$WORK/relay-options"
+	local option
+	for option in --relay --headless --relay-address-server --relay-web-domain --relay-web-dir --relay-web-cors-file --relay-web-interval --relay-web-item-count --server --temp-folder --log-level --maintenance --yes-migrate; do
+		grep -Fq -- "$option" "$WORK/relay-options" || error "Candidate lacks $option"
+	done
+	runuser -u relay -- "$staged" --version | sed -n '1p'
+	if ((build_only)); then return 0; fi
+
+	systemctl is-active --quiet "$unit" || error 'Expected an active Chat Relay service'
+	for command_name in rsync python3 lsof; do require_cmd "$command_name"; done
+	backup=$(mktemp -d /root/simplex-relay-master.XXXXXXXX)
+	cp -a -- "$binary" "$UNIT_DIR/$unit" "$backup/"
+	log "Chat Relay recovery snapshot: $backup"
+	systemctl stop "$unit"
+	stopped=1
+	[[ $(systemctl show "$unit" -p MainPID --value) == 0 ]] || error 'Relay process is still running'
+	if lsof +D "$RELAY_DATA" >"$backup/open-files" 2>&1; then error 'Relay state is still in use'; fi
+	rsync -aHAX "$RELAY_DATA/" "$backup/state/"
+	[[ -z $(rsync -aHAXnci --delete "$RELAY_DATA/" "$backup/state/") ]] ||
+		error 'Relay snapshot verification failed'
+	check=$(mktemp -d /var/opt/.simplex-relay-check.XXXXXXXX)
+	rsync -aHAX "$backup/state/" "$check/"
+	chown relay:relay "$check"
+	systemd-run --quiet --wait --collect --pipe -p User=relay -p PrivateNetwork=yes -p ProtectSystem=strict \
+		-p "ReadWritePaths=$check" /usr/bin/timeout 60s "$staged" --maintenance --yes-migrate --execute /help \
+		-d "$check/relay" --temp-folder "$check" </dev/null >"$backup/offline-migration.log" 2>&1 ||
+		error "Relay migration rehearsal failed; see $backup/offline-migration.log"
+	python3 "${runtime_script%/*}/simplex-relay-check.py" "$backup/state" "$check"
+	local dropins=/run/systemd/system/$unit.d exec_line
+	exec_line=$(grep '^ExecStart=' "$UNIT_DIR/$unit")
+	[[ $exec_line == "ExecStart=$binary "* && $exec_line != *$'\n'* ]] ||
+		error 'Unexpected Relay ExecStart'
+	mkdir -p "$dropins"
+	override=$(mktemp "$dropins/99-update-migrations.XXXXXXXX.conf")
+	printf '[Service]\nExecStart=\n%s --yes-migrate\n' "$exec_line" >"$override"
+	systemctl daemon-reload
+	chown --reference="$binary" "$staged"
+	chmod --reference="$binary" "$staged"
+	mv -fT "$staged" "$binary"
+	activated=1
+	if ! systemctl start "$unit" || ! sleep 5 || ! systemctl is-active --quiet "$unit" ||
+		[[ $(systemctl show "$unit" -p NRestarts --value) != 0 ]]; then
+		systemctl stop "$unit"
+		error "Relay stopped after failed activation; review state before restoring $backup"
+	fi
+	digest=$(sha256sum <"$binary")
+	printf '%s %s\n' "$commit" "${digest%% *}" >"$WORK/relay-installed-revision"
+	install -m 0600 "$WORK/relay-installed-revision" "$revision"
+	log "Installed Chat Relay master at $commit"
+)
 
 main() {
 	local page=1 refresh=0 check=0 master=0 build_only=0
@@ -868,10 +993,10 @@ main() {
 
 	if ((build_only && ! master)); then error '--build-only requires --build-master'; fi
 	if ((master)); then
-		if ((check)) || [[ -n $network || -n $requested || $selection == chat-relay || $selection == webrtc ]]; then
-			error '--build-master applies only to existing SMP and XFTP deployments'
+		if ((check)) || [[ -n $network || -n $requested || $selection == webrtc ]]; then
+			error '--build-master requires an existing SimpleX deployment'
 		fi
-		if ((! build_only)); then refresh=1; fi
+		if ((! build_only)) && [[ $selection != chat-relay ]]; then refresh=1; fi
 	fi
 
 	if ((refresh)) && [[ -n $network || $selection == chat-relay || $selection == webrtc ]]; then
@@ -933,7 +1058,8 @@ main() {
 	fi
 	if ((master)); then
 		WORK=$(mktemp -d /tmp/update-simplex-servers.XXXXXXXX)
-		build_master "$build_only" "${servers[@]}"
+		if [[ $selection != chat-relay ]]; then build_master "$build_only" "${servers[@]}"; fi
+		if [[ $selection == all || $selection == chat-relay ]]; then build_relay_master "$build_only"; fi
 		return
 	fi
 	if [[ $network == tor ]]; then

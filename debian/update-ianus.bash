@@ -149,9 +149,10 @@ main() {
 				/usr/bin/cabal update
 				# Use the same fresh project build directory for build, tests and lookup.
 				project_options=(--builddir="$build/dist-newstyle" --with-compiler=/usr/bin/ghc --disable-optimization)
-				GHCRTS="-A4m -c" /usr/bin/cabal build "${project_options[@]}" -j1 ianus:exe:ianus ianus:test:ianus-unit ianus:test:ianus-integration
+				/usr/bin/cabal build "${project_options[@]}" -j1 ianus:exe:ianus ianus:test:ianus-unit ianus:test:ianus-integration
 				/usr/bin/cabal test "${project_options[@]}" -j1 ianus-unit --test-show-details=direct
-				binary=$(/usr/bin/cabal list-bin "${project_options[@]}" ianus:exe:ianus)
+				binary=$(/usr/bin/cabal list-bin -v0 "${project_options[@]}" ianus:exe:ianus | tail -n 1)
+				[[ -n $binary && $(realpath -e -- "$binary") == "$(realpath -e -- "$build/dist-newstyle")/"* && -x $binary ]]
 				"$binary" version
 				[[ $(sha256sum <"$lock") == "$hash" ]]
 				install -m 0600 "$lock" "$build/sources.lock"
