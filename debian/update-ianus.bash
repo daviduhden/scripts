@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 
-# Build Ianus with Debian's toolchain and install it after the unit tests pass.
+# Build Ianus with a pinned GHCup toolchain and install it after the unit tests pass.
 # See the LICENSE file at the top of the project tree for copyright
 # and license details.
 
@@ -10,7 +10,7 @@ readonly REPO=https://github.com/daviduhden/ianus.git
 readonly BUILD_STATE=/var/lib/ianus-build
 readonly INSTALLED_BINARY=/usr/local/bin/ianus
 readonly INSTALLED_REVISION=/var/lib/ianus-installed-revision
-readonly BUILD_POLICY=strict-v1
+readonly BUILD_POLICY=ghcup-v1
 WORK=''
 
 error() {
@@ -175,14 +175,8 @@ main() {
 	require_cmd python3
 	if ((! build_only)); then check_storage /etc/ianus/ianus.toml /var/lib/ianus "$backend"; fi
 	if [[ $backend == postgresql ]]; then ensure_packages libpq-dev; fi
-	ensure_packages ghc cabal-install build-essential ca-certificates libffi-dev libgmp-dev \
+	ensure_packages build-essential xz-utils ca-certificates libffi-dev libgmp-dev \
 		libncurses-dev libnuma-dev libssl-dev zlib1g-dev
-	require_cmd /usr/bin/ghc
-	require_cmd /usr/bin/cabal
-	compiler=$(/usr/bin/ghc --numeric-version)
-	cabal_version=$(/usr/bin/cabal --numeric-version)
-	[[ $compiler == 9.6.* ]] || error "Ianus requires GHC 9.6.x; Debian provides $compiler"
-	printf 'Using Debian GHC %s and cabal-install %s\n' "$compiler" "$cabal_version"
 
 	# Keep the installer and deployment assets outside the build user's writable tree.
 	WORK=$(mktemp -d /var/cache/ianus-source.XXXXXXXX)
@@ -193,6 +187,11 @@ main() {
 	git -C "$WORK/src" checkout -q --detach FETCH_HEAD
 	commit=$(git -C "$WORK/src" rev-parse HEAD)
 	[[ $ref == refs/heads/main || $commit == "$ref" ]] || error 'Unexpected source revision'
+	compiler=9.14.2
+	cabal_version=3.16.1.0
+	if grep -Eq 'base[[:space:]]+.*<[[:space:]]*4[.]19([,[:space:]]|$)' "$WORK/src/ianus.cabal"; then
+		error "This Ianus revision requires base below 4.19 and cannot build with GHC $compiler"
+	fi
 	if [[ $backend == postgresql ]]; then
 		[[ -f $WORK/src/cabal.project.postgres && -f $WORK/src/src/Ianus/LinkRegistry/Postgres.hs ]] ||
 			error 'This Ianus revision lacks the three PostgreSQL stores'
@@ -215,8 +214,11 @@ main() {
 	printf 'Preparing Ianus %s\n' "$commit"
 	# Reserve stdout for the source record. Keep all build output on stderr.
 	snapshot=$WORK/sources.lock
+	local toolchain=${runtime_script%/*}/ghcup-build
+	if [[ $runtime_script == *.bash ]]; then toolchain+=.bash; fi
 	# shellcheck disable=SC2016 # Expanded by the unprivileged build shell.
 	systemd-run --quiet --unit=ianus-build --wait --collect --pipe --expand-environment=no \
+		-p "LoadCredential=ghcup-build:$toolchain" \
 		-p DynamicUser=yes -p StateDirectory=ianus-build -p StateDirectoryMode=0700 \
 		-p ProtectSystem=strict -p ProtectHome=yes -p PrivateTmp=yes -p PrivateDevices=yes \
 		-p ExecPaths="$BUILD_STATE" -p CPUQuota=100% -p Nice=15 -p TasksMax=128 \
@@ -257,14 +259,18 @@ main() {
 				exit 0
 			fi
 			{
-				if [[ ! -f $CABAL_DIR/config ]]; then /usr/bin/cabal user-config init; fi
+				source "$CREDENTIALS_DIRECTORY/ghcup-build"
+				prepare_haskell_toolchain "$4" "$5"
+				if [[ ! -f $CABAL_DIR/config ]]; then "$cabal" user-config init; fi
 				sed -i "s|http://hackage.haskell.org/|https://hackage.haskell.org/|" "$CABAL_DIR/config"
-				/usr/bin/cabal update --project-file="$project"
+				"$cabal" update --project-file="$project"
+				# Keep Ianus strict without promoting warnings in the vendored packages.
+				printf "\npackage ianus\n    ghc-options: -Werror\n" >>"$project.local"
 				# Use the same fresh project build directory for build, tests and lookup.
-				project_options=(--project-file="$project" --builddir="$build/dist-newstyle" --with-compiler=/usr/bin/ghc --disable-optimization --ghc-options=-Werror)
-				build_targets /usr/bin/cabal "$backend" "$build/dist-newstyle/cache/plan.json" "${project_options[@]}"
-				/usr/bin/cabal test "${project_options[@]}" -j1 ianus-unit --test-show-details=direct
-				binary=$(/usr/bin/cabal list-bin -v0 "${project_options[@]}" ianus:exe:ianus | tail -n 1)
+				project_options=(--project-file="$project" --builddir="$build/dist-newstyle" --with-compiler="$ghc" --disable-optimization)
+				build_targets "$cabal" "$backend" "$build/dist-newstyle/cache/plan.json" "${project_options[@]}"
+				"$cabal" test "${project_options[@]}" -j1 ianus-unit --test-show-details=direct
+				binary=$("$cabal" list-bin -v0 "${project_options[@]}" ianus:exe:ianus | tail -n 1)
 				[[ -n $binary && $(realpath -e -- "$binary") == "$(realpath -e -- "$build/dist-newstyle")/"* && -x $binary ]]
 				banner=$("$binary" version)
 				printf "%s\n" "$banner"
@@ -281,7 +287,7 @@ main() {
 			} 3>&-
 			printf "built %s\n" "${hash%% *}" >&3
 			cat "$lock" >&3
-		' build "$WORK/src" "$previous" "$backend" >"$snapshot"
+		' build "$WORK/src" "$previous" "$backend" "$compiler" "$cabal_version" >"$snapshot"
 	IFS= read -r header <"$snapshot" || error 'Missing Ianus build source record'
 	if [[ $previous != none && $header == "unchanged $previous" ]]; then
 		printf 'Ianus %s and its prepared dependencies are already installed.\n' "$commit"

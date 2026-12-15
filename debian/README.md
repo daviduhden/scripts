@@ -34,7 +34,7 @@ users.
 | [update-btop.bash](update-btop.bash) | Builds and stages btop++ as an unprivileged account in a disposable directory. Publishes selected outputs under `/usr/local`. |
 | [update-fastfetch.bash](update-fastfetch.bash) | Verifies the latest Fastfetch package against the GitHub release digest and checks Debian package metadata before installing through APT. |
 | [update-golang.bash](update-golang.bash) | Installs the latest stable Go from official tarballs into `/usr/local/go` and updates the system PATH. |
-| [update-ianus.bash](update-ianus.bash) | Builds Ianus from source with Debian GHC and cabal-install and runs its unit tests before installation. |
+| [update-ianus.bash](update-ianus.bash) | Builds Ianus from source with a pinned GHCup toolchain and runs its unit tests before installation. |
 | [update-lyrebird.bash](update-lyrebird.bash) | Builds the Lyrebird Tor transport with Go and Make as an unprivileged account in a disposable directory. Publishes the binary in `/usr/local/bin`. |
 | [update-monero.bash](update-monero.bash) | Updates Monero CLI binaries, configures `monerod`, and optionally builds and configures monero-lws. Verifies the signed hash list against the pinned binaryFate fingerprint and the upstream systemd unit against a pinned SHA-256. The LWS account is auto-detected (`monero-lws` if present, else the monerod user); override with `LWS_USER`/`LWS_GROUP`. Opens the firewall ports with nftables (`FIREWALL_TCP_PORTS`, default `18080 8443`). |
 | [update-msedit.bash](update-msedit.bash) | Installs or updates Microsoft Edit from precompiled GitHub release binaries. |
@@ -106,13 +106,15 @@ the system information report. Process summaries use executable names.
 ### Ianus
 
 Run `sudo update-ianus` to install or update from the official Ianus main branch.
-The updater requires systemd and uses Debian's `ghc` (9.6.x) and
-`cabal-install` packages. It installs missing prerequisites with APT.
+The updater requires systemd. It installs build prerequisites with APT and
+provisions GHC 9.14.2 and Cabal 3.16.1.0 with GHCup in its private build state.
+Ianus uses the same pinned versions as SimpleXMQ master. Select an Ianus
+revision compatible with GHC 9.14.2 and the prepared dependencies.
 `--commit FULL_SHA` selects only the Ianus revision. Current Ianus fetches
 SimpleX Chat and SimpleXMQ from their respective master branches on every
 run. Older revisions retain their pinned archives.
 
-The updater passes `-Werror` to Cabal for both backends. On current revisions,
+The updater applies `-Werror` to the Ianus package for both backends. On current revisions,
 it runs Ianus's `scripts/build-record.py check-backend` with Debian Python 3
 on the dry-run plan and again after compilation. Both checks must confirm the
 selected driver for Ianus, SimpleX Chat and SimpleXMQ before unit tests run.
@@ -150,7 +152,7 @@ sudo update-ianus --postgresql --build-only
 sudo update-ianus --postgresql
 ```
 
-The updater uses Debian GHC, cabal-install, Python 3 and libpq-dev. It selects
+The updater uses its GHCup toolchain, Python 3 and libpq-dev. It selects
 `cabal.project.postgres` throughout the build and verifies the Cabal plan
 and binary. A fresh template sets `backend = "postgresql"`, `encrypted = false`
 and `encrypt_links = false` in `[storage]`. Existing TOML is preserved.
@@ -293,10 +295,12 @@ units. Add `--refresh-apache` explicitly for the VPS3 publisher.
 
 Run `sudo update-simplex-servers all --build-master` to build and activate the
 current upstream `master` commit. Add `--build-only` to stop after artifact
-verification. This mode uses Debian build packages and Cabal's dependency
-resolution. A transient systemd service runs the build with an unprivileged
-identity, one Cabal job, a 950 MiB memory ceiling and a low-priority quota of one vCPU. The build
-uses GHC without optimization and caps the compiler heap at 700 MiB for VPS3.
+verification. SimpleXMQ master uses GHC 9.14.2 and Cabal 3.16.1.0 from
+GHCup. With `all`, Chat Relay builds separately using SimpleX Chat master's
+GHC 9.6.3 and Cabal 3.10.2.0. Both units keep independent GHCup and Cabal
+state. Debian supplies the native build prerequisites. A transient systemd service runs the build with an unprivileged
+identity, one Cabal job, a 2200 MiB memory ceiling and a low-priority quota of one vCPU. The build
+uses GHC without optimization and caps the compiler heap at 1400 MiB for VPS3.
 It requires 10 GiB of free space and keeps the Cabal cache under
 `/var/lib/simplexmq-build`. Updates retain recovery snapshots under
 `/root/simplex-*`. Review their size periodically.

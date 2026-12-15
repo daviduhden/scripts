@@ -46,6 +46,7 @@ DEBIAN_SCRIPTS = \
 	debian/update-openrsync.bash \
 	debian/update-signify.bash \
 	debian/update-ianus.bash \
+	debian/ghcup-build.bash \
 	debian/update-simplex-servers.bash \
 	debian/simplex-relay-check.py \
 	debian/update-xd-torrent.bash \

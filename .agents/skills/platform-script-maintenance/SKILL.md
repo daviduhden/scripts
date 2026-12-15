@@ -314,9 +314,15 @@ do not claim completion if it was skipped or failed.
 
 Use a fresh Cabal project build directory for each SimpleXMQ checkout.
 The embedded Git revision can otherwise survive an incremental build. Keep
-Cabal's dependency store separate. For Ianus, install missing Debian GHC and
-Cabal packages before checking their executables, then compare the revision,
-binary checksum, backend and Debian tool versions, then verify the freshly prepared
+Cabal's dependency store separate. Install `debian/ghcup-build.bash` as
+`ghcup-build` alongside the updaters. Pass it to each transient build unit
+as a systemd credential so it is readable with ProtectHome enabled. Keep
+GHCup, its tools and the Cabal store in the unit's own state. Verify the
+GHCup binary against official checksums and verify pinned metadata includes
+both requested versions before changing the pins.
+Keep the GHC and Cabal pins equal for Ianus and SimpleXMQ master.
+For Ianus, compare the revision, binary checksum, backend and pinned tool
+versions, then verify the freshly prepared
 `vendor/current/sources.lock` against its snapshot name and installed record.
 Check both SimpleX entries. Only use the preparation script digest for older
 projects with the pinned vendor layout. Scope GHCRTS to the build command
@@ -325,8 +331,10 @@ integration suite but reserve its execution for a private lab.
 
 For Ianus revisions with LinkRegistry/Postgres.hs, run the checkout's
 `build-record.py check-backend` under the build user on the dry-run and
-compiled plans. Pass the explicit temporary plan path and keep `-Werror`
-on build, test and list-bin. Never retry a failed check with the older jq
+compiled plans. Pass the explicit temporary plan path. Set `-Werror` for the
+Ianus package in the selected project's local configuration so build, test
+and list-bin agree and vendored packages retain their own warning policies.
+Never retry a failed check with the older jq
 path. Bump BUILD_POLICY when existing installation stamps cannot establish
 that a new build requirement was met.
 

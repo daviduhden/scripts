@@ -788,12 +788,15 @@ build_master() {
 	(($(df -B1 --output=avail /var/lib | tail -n 1) >= 10737418240)) ||
 		error 'SimpleXMQ source builds require at least 10 GiB of free space'
 	local command_name
-	for command_name in ghc cabal pkg-config systemd-run; do require_cmd "$command_name"; done
+	for command_name in curl pkg-config systemd-run; do require_cmd "$command_name"; done
 	ensure_packages \
-		build-essential libffi-dev \
+		build-essential ca-certificates xz-utils libffi-dev \
 		libgmp-dev libncurses-dev zlib1g-dev libnuma-dev libssl-dev
+	local toolchain=${runtime_script%/*}/ghcup-build
+	if [[ $runtime_script == *.bash ]]; then toolchain+=.bash; fi
 	# shellcheck disable=SC2016 # The transient service expands its own environment.
 	systemd-run --unit=simplexmq-build --wait --collect --expand-environment=no \
+		-p "LoadCredential=ghcup-build:$toolchain" \
 		--property=DynamicUser=yes --property=StateDirectory=simplexmq-build \
 		--property=ProtectSystem=strict --property=ProtectHome=yes \
 		--property=ExecPaths=/var/lib/simplexmq-build \
@@ -817,6 +820,8 @@ build_master() {
 			# Keep the package store, but rebuild project objects for this checkout.
 			build=$(mktemp -d "$STATE_DIRECTORY/build.${commit:0:12}.XXXXXXXX")
 			trap '\''rm -rf -- "$build"'\'' EXIT
+			source "$CREDENTIALS_DIRECTORY/ghcup-build"
+			prepare_haskell_toolchain 9.14.2 3.16.1.0
 			git submodule update --init --recursive --depth 1
 			if ((postgres)); then
 				# Cabal fetches source-repository packages even when unused.
@@ -842,15 +847,15 @@ build_master() {
 					cabal.project >cabal.project.build
 				grep -Fxq "packages: . ../direct-sqlcipher" cabal.project.build
 			fi
-			if [[ ! -f $CABAL_DIR/config ]]; then cabal user-config init; fi
+			if [[ ! -f $CABAL_DIR/config ]]; then "$cabal" user-config init; fi
 			sed -i "s|http://hackage.haskell.org/|https://hackage.haskell.org/|" "$CABAL_DIR/config"
-			cabal update --project-file=cabal.project.build
+			"$cabal" update --project-file=cabal.project.build
 			# Limit GHC heap growth without passing RTS flags to build probes.
 			mkdir -p "$STATE_DIRECTORY/bin"
-			printf "%s\n" "#!/bin/sh" "exec /usr/bin/ghc +RTS -A4m -c -M1400m -RTS \"\$@\"" \
+			printf "%s\n" "#!/bin/sh" "exec \"$ghc\" +RTS -A4m -c -M1400m -RTS \"\$@\"" \
 				>"$STATE_DIRECTORY/bin/ghc"
 			chmod 0755 "$STATE_DIRECTORY/bin/ghc"
-			cabal build --builddir="$build" --project-file=cabal.project.build --with-compiler="$STATE_DIRECTORY/bin/ghc" \
+			"$cabal" build --builddir="$build" --project-file=cabal.project.build --with-compiler="$STATE_DIRECTORY/bin/ghc" \
 				-j1 --disable-optimization "$@"
 			if ((postgres)); then
 				jq -e '\''
@@ -859,7 +864,7 @@ build_master() {
 				'\'' "$build/cache/plan.json" >/dev/null || { echo "SimpleXMQ PostgreSQL plan mismatch" >&2; exit 1; }
 			fi
 			for target in "$@"; do
-				binary=$(cabal list-bin -v0 --builddir="$build" --project-file=cabal.project.build --with-compiler="$STATE_DIRECTORY/bin/ghc" --disable-optimization "$target" | tail -n 1)
+				binary=$("$cabal" list-bin -v0 --builddir="$build" --project-file=cabal.project.build --with-compiler="$STATE_DIRECTORY/bin/ghc" --disable-optimization "$target" | tail -n 1)
 				[[ -n $binary && $(realpath -e -- "$binary") == "$(realpath -e -- "$build")/"* && -x $binary ]]
 				install -m 0755 "$binary" "$STATE_DIRECTORY/${target#exe:}"
 			done
@@ -928,7 +933,7 @@ build_relay_master() (
 	' EXIT
 
 	[[ -x $binary && -f $UNIT_DIR/$unit ]] || error 'Expected an existing Chat Relay installation'
-	for command_name in git ghc cabal systemd-run; do require_cmd "$command_name"; done
+	for command_name in git curl systemd-run; do require_cmd "$command_name"; done
 	read -r commit ref < <(timeout 60s git -C / ls-remote --exit-code "$CHAT_REPO.git" refs/heads/master) ||
 		error 'Could not resolve SimpleX Chat master'
 	[[ $commit =~ ^[0-9a-f]{40}$ && $ref == refs/heads/master ]] || error 'Unexpected SimpleX Chat master reference'
@@ -939,9 +944,12 @@ build_relay_master() (
 	fi
 	(($(df -B1 --output=avail /var/lib | tail -n 1) >= 10737418240)) ||
 		error 'Chat Relay builds require at least 10 GiB of free space'
-	ensure_packages build-essential libffi-dev libgmp-dev libncurses-dev libnuma-dev libssl-dev zlib1g-dev
+	ensure_packages build-essential ca-certificates xz-utils libffi-dev libgmp-dev libncurses-dev libnuma-dev libssl-dev zlib1g-dev
+	local toolchain=${runtime_script%/*}/ghcup-build
+	if [[ $runtime_script == *.bash ]]; then toolchain+=.bash; fi
 	# shellcheck disable=SC2016 # Expanded inside the transient service.
 	systemd-run --unit=simplex-relay-build --wait --collect --expand-environment=no \
+		-p "LoadCredential=ghcup-build:$toolchain" \
 		-p DynamicUser=yes -p StateDirectory=simplex-relay-build -p StateDirectoryMode=0700 \
 		-p ProtectSystem=strict -p ProtectHome=yes -p PrivateTmp=yes -p PrivateDevices=yes \
 		-p ExecPaths=/var/lib/simplex-relay-build -p CPUQuota=100% -p Nice=15 \
@@ -953,6 +961,8 @@ build_relay_master() (
 			trap '\''rm -rf -- "$work"'\'' EXIT
 			export TMPDIR="$work/tmp"
 			mkdir "$TMPDIR"
+			source "$CREDENTIALS_DIRECTORY/ghcup-build"
+			prepare_haskell_toolchain 9.6.3 3.10.2.0
 			cd "$work"
 			git init -q
 			git fetch --depth=1 --no-tags "$1" "$2"
@@ -971,12 +981,12 @@ build_relay_master() (
 			git -C sqlcipher-dep/sqlcipher checkout --detach "$gitlink"
 			sed -E "/^packages: [.]$/s|$| sqlcipher-dep|; /^source-repository-package$/ {N; N; /location: https:\/\/github[.]com\/simplex-chat\/direct-sqlcipher[.]git$/ {N; d;};}" cabal.project >cabal.project.build
 			grep -Fxq "packages: . sqlcipher-dep" cabal.project.build
-			if [[ ! -f $CABAL_DIR/config ]]; then /usr/bin/cabal user-config init; fi
+			if [[ ! -f $CABAL_DIR/config ]]; then "$cabal" user-config init; fi
 			sed -i "s|http://hackage.haskell.org/|https://hackage.haskell.org/|" "$CABAL_DIR/config"
-			opts=(--project-file=cabal.project.build --with-compiler=/usr/bin/ghc --disable-optimization)
-			/usr/bin/cabal update --project-file=cabal.project.build
-			/usr/bin/cabal build "${opts[@]}" -j1 exe:simplex-chat
-			bin=$(/usr/bin/cabal list-bin -v0 "${opts[@]}" exe:simplex-chat | tail -n 1)
+			opts=(--project-file=cabal.project.build --with-compiler="$ghc" --disable-optimization)
+			"$cabal" update --project-file=cabal.project.build
+			"$cabal" build "${opts[@]}" -j1 exe:simplex-chat
+			bin=$("$cabal" list-bin -v0 "${opts[@]}" exe:simplex-chat | tail -n 1)
 			[[ -n $bin && $(realpath -e -- "$bin") == "$(realpath -e -- "$work/dist-newstyle")/"* && -x $bin ]]
 			install -m 0755 "$bin" "$work/candidate"
 			mv -fT "$work/candidate" "$STATE_DIRECTORY/candidate"

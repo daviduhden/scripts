@@ -742,12 +742,15 @@ scan_one() {
 	esac
 	[ "${VCPROBE:-0}" = "1" ] || return 0
 
-	# These callers source the same installed helper. Inspect its declarations
+	# These callers source an installed helper. Inspect its declarations
 	# from the checkout without evaluating the script.
 	function_library=
 	case "$f" in
 	debian/update-xerj.bash | secureblue/update-xerj.bash)
 		[ ! -f scripts/xerj-clients.bash ] || function_library=scripts/xerj-clients.bash
+		;;
+	debian/update-ianus.bash | debian/update-simplex-servers.bash)
+		[ ! -f debian/ghcup-build.bash ] || function_library=debian/ghcup-build.bash
 		;;
 	esac
 	# Candidates are deduplicated first. The probe loop is a pipeline subshell,

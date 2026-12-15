@@ -302,6 +302,8 @@ Makefiles whose generated `config.mk` is absent. On OpenBSD, `mbake` and
   declarations from the shared `scripts/xerj-clients.bash` helper. Keep
   the lookup scoped to the actual callers. Exercise shared functions
   through staged launchers without sourcing the helper in the validator.
+  Apply the same scoped declaration lookup to the GHCup helper used by the
+  Debian Ianus and SimpleX updaters.
 - `validate-perl.sh --format` runs `perltidy` in place; it uses `-npro` so a developer
   profile does not change the result.
 - Run updater regressions with fake PATH entries, mock package managers and

@@ -336,6 +336,18 @@ set -eu
 source scripts/xerj-clients.bash
 xerj_fixture_helper
 EOF
+	if [ "$HOST_FAMILY" = debian ]; then
+		cat >"$T/debian/ghcup-build.bash" <<'EOF'
+#!/bin/bash
+prepare_haskell_toolchain() { printf '%s\n' ok; }
+EOF
+		cat >"$T/debian/update-ianus.bash" <<'EOF'
+#!/bin/bash
+set -eu
+source debian/ghcup-build.bash
+prepare_haskell_toolchain
+EOF
+	fi
 	;;
 esac
 
@@ -384,6 +396,10 @@ debian | secureblue)
 		"unknown commands after an arithmetic loop header are detected"
 	assert_no_error "$HOST_FAMILY/update-xerj.bash" "$out" \
 		"shared xerj declaration is not mistaken for an external command"
+	if [ "$HOST_FAMILY" = debian ]; then
+		assert_no_error 'debian/update-ianus.bash' "$out" \
+			"shared GHCup declaration is not mistaken for an external command"
+	fi
 	;;
 esac
 assert_rc 1 "$rc" "--target all with ERRORs exits 1"

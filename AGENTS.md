@@ -79,7 +79,12 @@ Keep package installation out of SimpleX read-only checks and retain the
 first-install service guard when updating Coturn itself.
 
 Keep the Ianus deployment assets in the root-owned checkout. Build and test
-a separate copy with Debian GHC and Cabal under the transient build user.
+a separate copy under the transient build user. Install pinned GHC and Cabal
+through GHCup inside each build unit's private state. Verify the GHCup binary
+against the published architecture-specific digest and use pinned metadata.
+Ianus and SimpleXMQ master use GHC 9.14.2 and Cabal 3.16.1.0. Chat Relay retains the
+toolchain of SimpleX Chat master. Keep Ianus's toolchain versions in its
+installed record and reject Ianus revisions that require the old compiler.
 Run Ianus source preparation before deciding to skip a build. Both SimpleX
 master branches can advance independently of the Ianus revision. Keep the
 installed source record separate from candidates produced by `--build-only`.
