@@ -17,6 +17,8 @@ readonly TOR_UNIT=tor@default.service
 readonly APACHE_PUBLISH_UNIT=simplex-site-refresh.service
 readonly XFTP_STORAGE=/srv/xftp
 readonly RELAY_DATA=/var/opt/simplex-relay
+readonly RELAY_PG_DATABASE=simplex_relay RELAY_PG_SOCKET=/var/run/postgresql
+readonly RELAY_PG_URI="postgresql://relay@/$RELAY_PG_DATABASE?host=$RELAY_PG_SOCKET"
 WORK=''
 PENDING=''
 UNIT_PENDING=''
@@ -63,9 +65,9 @@ Install or update SimpleX services on Debian 13+ (amd64, arm64).
 New services remain disabled until configured and enabled.
 
 Options:
-  --postgresql      Use PostgreSQL for SMP queues/messages and XFTP metadata.
-                    Requires provisioned databases for setup. No conversion.
-                    With all, only SMP and XFTP are selected.
+  --postgresql      Use PostgreSQL for SMP, XFTP and Chat Relay.
+                    Chat Relay builds from master. With all, add
+                    --build-master to include the Relay. No conversion.
   --setup-clearnet FQDN   Initialize SMP/XFTP with a public DNS name.
   --setup-tor             Initialize SMP/XFTP as onion-only services.
                           Requires systemd IP filtering.
@@ -423,6 +425,10 @@ write_unit() {
 	local server=$1 account=$2 name=$3 migration_args=""
 	if ((POSTGRES)); then migration_args=" --confirm-migrations up"; fi
 	if [[ $server == chat-relay ]]; then
+		local database_args="-d $RELAY_DATA/relay"
+		if ((POSTGRES)); then
+			database_args="--database=$RELAY_PG_URI --schema-prefix=relay --create-schema --yes-migrate"
+		fi
 		cat <<UNIT
 [Unit]
 Description=SimpleX Chat relay
@@ -435,7 +441,7 @@ User=$account
 Group=$account
 WorkingDirectory=$RELAY_DATA
 Environment=HOME=$RELAY_DATA
-ExecStart=$BIN_DIR/$name --relay --headless --user-display-name "SimpleX Relay" -d $RELAY_DATA/relay --temp-folder $RELAY_DATA
+ExecStart=$BIN_DIR/$name --relay --headless --user-display-name "SimpleX Relay" $database_args --temp-folder $RELAY_DATA
 StandardInput=null
 UMask=0077
 Restart=on-failure
@@ -581,6 +587,7 @@ publish_server() {
 	esac
 	binary=$BIN_DIR/$name
 	unit=$UNIT_DIR/$unit_name.service
+	if [[ $server == chat-relay ]] && ((! check)); then check_relay_storage; fi
 
 	url="$repo/releases/download/$tag/$asset"
 	digest=$(perl "$helper" json-asset-digest "$url" <"$WORK/release.json") ||
@@ -921,28 +928,107 @@ build_master() {
 	done
 }
 
-# Update an existing relay without reusing project objects from another commit.
+check_relay_storage() {
+	local unit=$UNIT_DIR/simplex-relay.service binary=$BIN_DIR/simplex-chat-relay exec_start options
+	if [[ -e $unit || -L $unit ]]; then
+		exec_start=$(systemctl show -p ExecStart --value simplex-relay.service)
+		if ((POSTGRES)); then
+			[[ $exec_start == *"--database=$RELAY_PG_URI "* &&
+				$exec_start == *"--schema-prefix=relay "* && $exec_start == *"--yes-migrate"* ]] ||
+				error 'Expected the managed PostgreSQL Relay arguments in ExecStart'
+		elif [[ $exec_start == *--schema-prefix* || $exec_start == *postgresql:* ]]; then
+			error 'Use --postgresql for this Relay'
+		fi
+	fi
+	if [[ -x $binary ]]; then
+		options=$(timeout --kill-after=2s 15s runuser -u nobody -- "$binary" --help) ||
+			error 'Could not verify the installed Relay backend'
+		if ((POSTGRES)) && [[ $options != *--schema-prefix* ]]; then
+			error 'The installed SQLite Relay requires a separate data migration'
+		elif ((! POSTGRES)) && [[ $options == *--schema-prefix* ]]; then
+			error 'Use --postgresql for the installed PostgreSQL Relay'
+		fi
+	fi
+	if ((POSTGRES)); then
+		local file
+		for file in "$RELAY_DATA"/relay_*.db*; do
+			[[ ! -e $file && ! -L $file ]] || error 'Relay SQLite state requires a separate migration'
+		done
+	fi
+}
+
+# Restore only the Relay schemas into a disposable local cluster.
+rehearse_relay_postgres() {
+	local staged=$1 backup=$2 check=$3 pg_bin=$4
+	local socket=$check/socket
+	runuser -u relay -- pg_dump -w -Fc --strict-names --lock-wait-timeout=15s -d "$RELAY_PG_URI" \
+		--schema=relay_chat_schema --schema=relay_agent_schema >"$backup/relay.dump"
+	install -d -m 0700 -o relay -g relay "$socket"
+	runuser -u relay -- "$pg_bin/initdb" -D "$check/db" --auth-local=peer --auth-host=reject \
+		--locale=C.UTF-8 >"$backup/initdb.log" 2>&1
+	runuser -u relay -- "$pg_bin/pg_ctl" -D "$check/db" -l "$check/postgresql.log" \
+		-o "-c listen_addresses= -k $socket" -w start
+	local uri="postgresql://relay@/$RELAY_PG_DATABASE?host=$socket"
+	runuser -u relay -- "$pg_bin/createdb" -w -h "$socket" "$RELAY_PG_DATABASE"
+	runuser -u relay -- pg_restore -w --exit-on-error --no-owner --no-acl -d "$uri" <"$backup/relay.dump"
+	systemd-run --quiet --wait --collect --pipe -p User=relay -p PrivateNetwork=yes -p ProtectSystem=strict \
+		-p "ReadWritePaths=$check" /usr/bin/timeout --kill-after=5s 60s "$staged" --maintenance --yes-migrate --execute /help \
+		-d "$uri" --schema-prefix=relay --temp-folder "$check" </dev/null >"$backup/offline-migration.log" 2>&1 ||
+		error "PostgreSQL Relay rehearsal failed. See $backup/offline-migration.log"
+	runuser -u relay -- "$pg_bin/pg_ctl" -D "$check/db" -m fast -w stop
+}
+
+record_relay_revision() {
+	local binary=$1 commit=$2 backend=$3 revision=$4 digest
+	digest=$(sha256sum <"$binary")
+	printf '%s %s %s %s %s\n' "$commit" "${digest%% *}" "$MASTER_GHC_VERSION" "$MASTER_CABAL_VERSION" "$backend" >"$WORK/relay-installed-revision"
+	install -m 0600 "$WORK/relay-installed-revision" "$revision"
+}
+
 build_relay_master() (
 	local build_only=$1 binary=$BIN_DIR/simplex-chat-relay unit=simplex-relay.service
-	local state=/var/lib/private/simplex-relay-build commit ref digest candidate
+	local state=/var/lib/private/simplex-relay-build commit ref digest candidate installed expected
 	local revision=/var/lib/simplex-relay-installed-revision
 	local backup='' check='' staged='' override='' stopped=0 activated=0
+	local pg_bin='' backend=sqlite probe=relay fresh=0 unit_pending=''
+	if ((POSTGRES)); then backend=postgresql; fi
 	trap '
-		rm -f -- "$staged"
+		rm -f -- "$staged" "$unit_pending"
+		if [[ -n $pg_bin && -n $check && -f $check/db/postmaster.pid ]]; then
+			if ! runuser -u relay -- "$pg_bin/pg_ctl" -D "$check/db" -m fast -w stop; then
+				warn "PostgreSQL rehearsal directory retained at $check"
+				check=""
+			fi
+		fi
 		if [[ -n $check ]]; then rm -rf -- "$check"; fi
 		if [[ -n $override ]]; then rm -f -- "$override"; systemctl daemon-reload; fi
 		if [[ $stopped == 1 && $activated == 0 ]]; then systemctl start "$unit"; fi
 	' EXIT
 
-	[[ -x $binary && -f $UNIT_DIR/$unit ]] || error 'Expected an existing Chat Relay installation'
+	if ((! build_only)); then check_relay_storage; fi
+	if [[ ! -x $binary || ! -f $UNIT_DIR/$unit ]]; then
+		((POSTGRES)) || error 'Expected an existing Chat Relay installation'
+		if ((! build_only)); then
+			[[ ! -e $binary && ! -L $binary && ! -e $UNIT_DIR/$unit && ! -L $UNIT_DIR/$unit ]] ||
+				error 'Incomplete Relay installation. Review the existing files first'
+			fresh=1
+		fi
+	fi
+	if ! id relay >/dev/null 2>&1; then probe=nobody; fi
 	for command_name in git curl systemd-run; do require_cmd "$command_name"; done
 	read -r commit ref < <(timeout 60s git -C / ls-remote --exit-code "$CHAT_REPO.git" refs/heads/master) ||
 		error 'Could not resolve SimpleX Chat master'
 	[[ $commit =~ ^[0-9a-f]{40}$ && $ref == refs/heads/master ]] || error 'Unexpected SimpleX Chat master reference'
-	digest=$(sha256sum <"$binary")
-	if [[ -f $revision && $(<"$revision") == "$commit ${digest%% *} $MASTER_GHC_VERSION $MASTER_CABAL_VERSION" ]]; then
-		log "Chat Relay already matches master at $commit"
-		return 0
+	if ((! build_only && ! fresh)); then
+		digest=$(sha256sum <"$binary")
+		expected="$commit ${digest%% *} $MASTER_GHC_VERSION $MASTER_CABAL_VERSION"
+		if [[ -f $revision ]]; then
+			installed=$(<"$revision")
+			if [[ $installed == "$expected $backend" || ($backend == sqlite && $installed == "$expected") ]]; then
+				log "Chat Relay already matches master at $commit"
+				return 0
+			fi
+		fi
 	fi
 	(($(df -B1 --output=avail /var/lib | tail -n 1) >= 10737418240)) ||
 		error 'Chat Relay builds require at least 10 GiB of free space'
@@ -970,19 +1056,25 @@ build_relay_master() (
 			git fetch --depth=1 --no-tags "$1" "$2"
 			git checkout --detach "$2"
 			[[ $(git rev-parse HEAD) == "$2" ]]
-			# Fetch the pinned native dependency without unrelated legacy history.
-			dep=$(sed -n "/location:.*direct-sqlcipher[.]git/{n;s/^[[:space:]]*tag:[[:space:]]*//;p;}" cabal.project)
-			[[ $dep =~ ^[0-9a-f]{40}$ ]]
-			git init -q sqlcipher-dep
-			git -C sqlcipher-dep fetch --depth=1 --no-tags https://github.com/simplex-chat/direct-sqlcipher.git "$dep"
-			git -C sqlcipher-dep checkout --detach "$dep"
-			gitlink=$(git -C sqlcipher-dep rev-parse HEAD:sqlcipher)
-			[[ $gitlink =~ ^[0-9a-f]{40}$ ]]
-			git init -q sqlcipher-dep/sqlcipher
-			git -C sqlcipher-dep/sqlcipher fetch --depth=1 --no-tags https://github.com/sqlcipher/sqlcipher.git "$gitlink"
-			git -C sqlcipher-dep/sqlcipher checkout --detach "$gitlink"
-			sed -E "/^packages: [.]$/s|$| sqlcipher-dep|; /^source-repository-package$/ {N; N; /location: https:\/\/github[.]com\/simplex-chat\/direct-sqlcipher[.]git$/ {N; d;};}" cabal.project >cabal.project.build
-			grep -Fxq "packages: . sqlcipher-dep" cabal.project.build
+			if (( $5 )); then
+				sed -E "/^source-repository-package$/ {N; N; /location: https:\/\/github[.]com\/simplex-chat\/(direct-sqlcipher|sqlcipher-simple)[.]git$/ {N; d;};}" \
+					cabal.project >cabal.project.build
+				printf "\npackage simplex-chat\n    flags: +client_postgres\n\npackage simplexmq\n    flags: +client_postgres\n" >>cabal.project.build
+			else
+				# Fetch the pinned native dependency without unrelated legacy history.
+				dep=$(sed -n "/location:.*direct-sqlcipher[.]git/{n;s/^[[:space:]]*tag:[[:space:]]*//;p;}" cabal.project)
+				[[ $dep =~ ^[0-9a-f]{40}$ ]]
+				git init -q sqlcipher-dep
+				git -C sqlcipher-dep fetch --depth=1 --no-tags https://github.com/simplex-chat/direct-sqlcipher.git "$dep"
+				git -C sqlcipher-dep checkout --detach "$dep"
+				gitlink=$(git -C sqlcipher-dep rev-parse HEAD:sqlcipher)
+				[[ $gitlink =~ ^[0-9a-f]{40}$ ]]
+				git init -q sqlcipher-dep/sqlcipher
+				git -C sqlcipher-dep/sqlcipher fetch --depth=1 --no-tags https://github.com/sqlcipher/sqlcipher.git "$gitlink"
+				git -C sqlcipher-dep/sqlcipher checkout --detach "$gitlink"
+				sed -E "/^packages: [.]$/s|$| sqlcipher-dep|; /^source-repository-package$/ {N; N; /location: https:\/\/github[.]com\/simplex-chat\/direct-sqlcipher[.]git$/ {N; d;};}" cabal.project >cabal.project.build
+				grep -Fxq "packages: . sqlcipher-dep" cabal.project.build
+			fi
 			if [[ ! -f $CABAL_DIR/config ]]; then "$cabal" user-config init; fi
 			sed -i "s|http://hackage.haskell.org/|https://hackage.haskell.org/|" "$CABAL_DIR/config"
 			opts=(--project-file=cabal.project.build --with-compiler="$ghc" --disable-optimization)
@@ -993,22 +1085,62 @@ build_relay_master() (
 			install -m 0755 "$bin" "$work/candidate"
 			mv -fT "$work/candidate" "$STATE_DIRECTORY/candidate"
 			printf "%s\n" "$2" >"$STATE_DIRECTORY/revision"
-		' build "$CHAT_REPO.git" "$commit" "$MASTER_GHC_VERSION" "$MASTER_CABAL_VERSION" ||
+		' build "$CHAT_REPO.git" "$commit" "$MASTER_GHC_VERSION" "$MASTER_CABAL_VERSION" "$POSTGRES" ||
 		error 'Chat Relay build failed. See journalctl -u simplex-relay-build.service'
 	candidate=$state/candidate
 	[[ -f $candidate && ! -L $candidate && $(<"$state/revision") == "$commit" ]] || error 'Missing verified relay candidate'
 	staged=$(mktemp "$BIN_DIR/.simplex-chat-relay.XXXXXXXX")
 	install -m 0755 "$candidate" "$staged"
-	runuser -u relay -- "$staged" --help >"$WORK/relay-options"
+	runuser -u "$probe" -- "$staged" --help >"$WORK/relay-options"
 	local option
 	for option in --relay --headless --relay-address-server --relay-web-domain --relay-web-dir --relay-web-cors-file --relay-web-interval --relay-web-item-count --server --temp-folder --log-level --maintenance --yes-migrate; do
 		grep -Fq -- "$option" "$WORK/relay-options" || error "Candidate lacks $option"
 	done
-	runuser -u relay -- "$staged" --version | sed -n '1p'
+	if ((POSTGRES)); then
+		grep -Fq -- --schema-prefix "$WORK/relay-options" || error 'Candidate lacks PostgreSQL support'
+	fi
+	runuser -u "$probe" -- "$staged" --version | sed -n '1p'
 	if ((build_only)); then return 0; fi
 
+	if ((POSTGRES)); then
+		ensure_packages postgresql-client
+		require_cmd psql
+		if [[ $probe == nobody ]]; then
+			useradd --system --user-group --no-create-home --shell /usr/sbin/nologin relay
+		fi
+		[[ $(id -u relay) != 0 && $(id -g relay) != 0 && $(id -gn relay) == relay ]] ||
+			error 'Unexpected Relay service account or group'
+		local owner
+		owner=$(runuser -u relay -- psql -XAtw -d "$RELAY_PG_URI" -c \
+			'SELECT pg_catalog.pg_get_userbyid(datdba) FROM pg_catalog.pg_database WHERE datname = current_database()')
+		[[ $owner == relay ]] || error 'Expected a dedicated simplex_relay database owned by relay'
+		if ((fresh)); then
+			prepare_directory "$RELAY_DATA" "$(id -u relay)" "$(id -g relay)"
+			unit_pending=$(mktemp "$UNIT_DIR/.simplex-relay.XXXXXXXX")
+			write_unit chat-relay relay simplex-chat-relay >"$unit_pending"
+			chmod 0644 "$unit_pending"
+			ln -T -- "$staged" "$binary"
+			if ! ln -T -- "$unit_pending" "$UNIT_DIR/$unit"; then
+				rm -f -- "$binary"
+				error 'Could not publish the PostgreSQL Relay unit'
+			fi
+			systemctl daemon-reload
+			record_relay_revision "$binary" "$commit" "$backend" "$revision"
+			log 'Installed PostgreSQL Chat Relay. The new service is disabled'
+			return 0
+		fi
+		local pg_version
+		pg_version=$(runuser -u relay -- psql -XAtw -d "$RELAY_PG_URI" -c 'SHOW server_version_num')
+		[[ $pg_version =~ ^[0-9]{6}$ ]] || error 'Unexpected PostgreSQL server version'
+		pg_bin=/usr/lib/postgresql/${pg_version:0:2}/bin
+		for command_name in initdb pg_ctl createdb; do
+			[[ -x $pg_bin/$command_name ]] || error "Missing PostgreSQL rehearsal tool: $pg_bin/$command_name"
+		done
+		for command_name in pg_dump pg_restore; do require_cmd "$command_name"; done
+	fi
 	systemctl is-active --quiet "$unit" || error 'Expected an active Chat Relay service'
-	for command_name in rsync python3 lsof; do require_cmd "$command_name"; done
+	for command_name in rsync lsof; do require_cmd "$command_name"; done
+	if ((! POSTGRES)); then require_cmd python3; fi
 	backup=$(mktemp -d /root/simplex-relay-master.XXXXXXXX)
 	cp -a -- "$binary" "$UNIT_DIR/$unit" "$backup/"
 	log "Chat Relay recovery snapshot: $backup"
@@ -1017,26 +1149,33 @@ build_relay_master() (
 	[[ $(systemctl show "$unit" -p MainPID --value) == 0 ]] || error 'Relay process is still running'
 	if lsof +D "$RELAY_DATA" >"$backup/open-files" 2>&1; then error 'Relay state is still in use'; fi
 	rsync -aHAX "$RELAY_DATA/" "$backup/state/"
-	[[ -z $(rsync -aHAXnci --delete "$RELAY_DATA/" "$backup/state/") ]] ||
+	local snapshot_diff
+	snapshot_diff=$(rsync -aHAXnci --delete "$RELAY_DATA/" "$backup/state/")
+	[[ -z $snapshot_diff ]] ||
 		error 'Relay snapshot verification failed'
 	check=$(mktemp -d /var/opt/.simplex-relay-check.XXXXXXXX)
-	rsync -aHAX "$backup/state/" "$check/"
-	chown relay:relay "$check"
-	systemd-run --quiet --wait --collect --pipe -p User=relay -p PrivateNetwork=yes -p ProtectSystem=strict \
-		-p "ReadWritePaths=$check" /usr/bin/timeout 60s "$staged" --maintenance --yes-migrate --execute /help \
-		-d "$check/relay" --temp-folder "$check" </dev/null >"$backup/offline-migration.log" 2>&1 ||
-		error "Relay migration rehearsal failed. See $backup/offline-migration.log"
-	local migration_check=${runtime_script%/*}/simplex-relay-check
-	if [[ $runtime_script == *.bash ]]; then migration_check+=.py; fi
-	python3 "$migration_check" "$backup/state" "$check"
-	local dropins=/run/systemd/system/$unit.d exec_line
-	exec_line=$(grep '^ExecStart=' "$UNIT_DIR/$unit")
-	[[ $exec_line == "ExecStart=$binary "* && $exec_line != *$'\n'* ]] ||
-		error 'Unexpected Relay ExecStart'
-	mkdir -p "$dropins"
-	override=$(mktemp "$dropins/99-update-migrations.XXXXXXXX.conf")
-	printf '[Service]\nExecStart=\n%s --yes-migrate\n' "$exec_line" >"$override"
-	systemctl daemon-reload
+	if ((POSTGRES)); then
+		chown relay:relay "$check"
+		rehearse_relay_postgres "$staged" "$backup" "$check" "$pg_bin"
+	else
+		rsync -aHAX "$backup/state/" "$check/"
+		chown relay:relay "$check"
+		systemd-run --quiet --wait --collect --pipe -p User=relay -p PrivateNetwork=yes -p ProtectSystem=strict \
+			-p "ReadWritePaths=$check" /usr/bin/timeout 60s "$staged" --maintenance --yes-migrate --execute /help \
+			-d "$check/relay" --temp-folder "$check" </dev/null >"$backup/offline-migration.log" 2>&1 ||
+			error "Relay migration rehearsal failed. See $backup/offline-migration.log"
+		local migration_check=${runtime_script%/*}/simplex-relay-check
+		if [[ $runtime_script == *.bash ]]; then migration_check+=.py; fi
+		python3 "$migration_check" "$backup/state" "$check"
+		local dropins=/run/systemd/system/$unit.d exec_line
+		exec_line=$(grep '^ExecStart=' "$UNIT_DIR/$unit")
+		[[ $exec_line == "ExecStart=$binary "* && $exec_line != *$'\n'* ]] ||
+			error 'Unexpected Relay ExecStart'
+		mkdir -p "$dropins"
+		override=$(mktemp "$dropins/99-update-migrations.XXXXXXXX.conf")
+		printf '[Service]\nExecStart=\n%s --yes-migrate\n' "$exec_line" >"$override"
+		systemctl daemon-reload
+	fi
 	chown --reference="$binary" "$staged"
 	chmod --reference="$binary" "$staged"
 	mv -fT "$staged" "$binary"
@@ -1046,9 +1185,7 @@ build_relay_master() (
 		systemctl stop "$unit"
 		error "Relay stopped after failed activation; review state before restoring $backup"
 	fi
-	digest=$(sha256sum <"$binary")
-	printf '%s %s %s %s\n' "$commit" "${digest%% *}" "$MASTER_GHC_VERSION" "$MASTER_CABAL_VERSION" >"$WORK/relay-installed-revision"
-	install -m 0600 "$WORK/relay-installed-revision" "$revision"
+	record_relay_revision "$binary" "$commit" "$backend" "$revision"
 	log "Installed Chat Relay master at $commit"
 )
 
@@ -1107,8 +1244,14 @@ main() {
 		esac
 		shift
 	done
-	if ((POSTGRES)) && [[ $selection == chat-relay || $selection == webrtc ]]; then
-		error '--postgresql applies to SimpleXMQ smp, xftp and all only'
+	if ((POSTGRES)) && [[ $selection == webrtc ]]; then
+		error '--postgresql does not apply to WebRTC'
+	fi
+	if ((POSTGRES)) && [[ $selection == chat-relay ]]; then
+		if ((check)) || [[ -n $requested ]]; then
+			error 'PostgreSQL Chat Relay requires a master build. Release digest checks and --version are unavailable'
+		fi
+		master=1
 	fi
 	if [[ -n $network && ($selection == chat-relay || $selection == webrtc) ]]; then
 		error 'Network setup options apply to SMP and XFTP only'
@@ -1200,7 +1343,7 @@ main() {
 	if ((master)); then
 		WORK=$(mktemp -d /tmp/update-simplex-servers.XXXXXXXX)
 		if [[ $selection != chat-relay ]]; then build_master "$build_only" "$refresh" "${servers[@]}"; fi
-		if ((! POSTGRES)) && [[ $selection == all || $selection == chat-relay ]]; then build_relay_master "$build_only"; fi
+		if [[ $selection == all || $selection == chat-relay ]]; then build_relay_master "$build_only"; fi
 		return
 	fi
 	if [[ $network == tor ]]; then

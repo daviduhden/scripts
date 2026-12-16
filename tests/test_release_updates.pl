@@ -714,6 +714,48 @@ BASH
     }
 };
 
+subtest 'Chat Relay PostgreSQL unit and rehearsal use separate databases' =>
+  sub {
+    my $root   = new_tempdir('relay-postgres-');
+    my $result = run_shell(
+        $root, 'debian/update-simplex-servers.bash', <<'BASH'
+write_unit chat-relay relay simplex-chat-relay
+POSTGRES=1
+write_unit chat-relay relay simplex-chat-relay
+runuser() {
+    printf '%s\n' "$*" >>"$TEST_ROOT/trace"
+    if [[ $4 == pg_dump ]]; then printf 'fixture dump\n'; fi
+}
+install() { :; }
+systemd-run() { printf '%s\n' "$*" >>"$TEST_ROOT/trace"; }
+rehearse_relay_postgres candidate "$TEST_ROOT" "$TEST_ROOT" /fixture/bin
+BASH
+    );
+    is( $result->{returncode}, 0, 'render and rehearse offline' )
+      or diag $result->{stderr};
+    like(
+        $result->{stdout},
+        qr{-d /var/opt/simplex-relay/relay },
+        'SQLite retains its file prefix'
+    );
+    like(
+        $result->{stdout},
+qr{--database=postgresql://relay@/simplex_relay\?host=/var/run/postgresql --schema-prefix=relay --create-schema --yes-migrate},
+        'PostgreSQL unit uses the dedicated database and both schemas'
+    );
+    my $trace = slurp("$root/trace");
+    like(
+        $trace,
+qr{pg_dump .*host=/var/run/postgresql --schema=relay_chat_schema --schema=relay_agent_schema},
+        'dump reads both production schemas'
+    );
+    like(
+        $trace,
+        qr{PrivateNetwork=yes .*candidate .*host=\Q$root\E/socket},
+        'candidate rehearses against the temporary socket in isolation'
+    );
+  };
+
 subtest 'Ianus checks both Cabal plans before publishing' => sub {
     my $root = new_tempdir('ianus-plan-');
     write_file("$root/src/Ianus/LinkRegistry/Postgres.hs");

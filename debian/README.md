@@ -286,8 +286,9 @@ sudo update-simplex-servers all --postgresql --build-master --build-only
 sudo update-simplex-servers all --postgresql --build-master
 ```
 
-In PostgreSQL mode, `all` covers only SimpleXMQ. Chat Relay and Coturn
-are separate targets and reject this option. Master builds enable both
+In PostgreSQL mode, release-mode `all` covers SimpleXMQ. With
+`--build-master`, `all` also builds and updates PostgreSQL Chat Relay. Coturn
+rejects this option. Master builds for SimpleXMQ enable both
 `server_postgres` and `client_postgres`. Activation requires installed
 units. Add `--refresh-apache` explicitly for the VPS3 publisher.
 
@@ -356,6 +357,29 @@ service is stopped before upgrading across database migrations.
 For optional channel previews, follow the Caddy setup in the official guide,
 using `/var/www/relay-web-channels` for JSON and generated CORS rules.
 [Chat relay guide](https://simplex.chat/docs/chat-relay.html)
+
+#### Chat Relay with PostgreSQL
+
+Use `sudo update-simplex-servers chat-relay --postgresql` to build and install
+or update a PostgreSQL Relay from SimpleX Chat master. Add `--build-only`
+to build and verify without an existing installation or database. PostgreSQL
+Relay uses source builds and has no release digest check or `--version` mode.
+
+For installation, provision a dedicated UTF-8 database named `simplex_relay`,
+owned by the PostgreSQL role `relay`. The service connects as the Linux account
+`relay` through the local PostgreSQL socket with peer authentication. Create
+the Linux service account as a `relay` user with a matching group if preparing
+it in advance. The generated disabled unit creates `relay_chat_schema` and
+`relay_agent_schema` on first start and permits upward migrations. Keep its
+database and schema arguments when customizing the service.
+
+Updates require a running Relay and the local PostgreSQL server tools matching
+the database major version. The updater stops the Relay, saves its local
+state and both database schemas, then restores the dump and rehearses the
+migration in a separate socket-only cluster. A failure during rehearsal
+restarts the previous Relay. A failed activation leaves the service stopped
+for recovery review. An existing SQLite deployment requires a separate data
+migration before switching backends.
 
 ### WebRTC ICE with Coturn
 

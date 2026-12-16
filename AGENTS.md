@@ -98,13 +98,14 @@ schemas. Keep build-only independent of installed state.
 
 `update-simplex-servers` tracks SimpleXMQ for `smp`, `xftp`, and `all`,
 and SimpleX Chat for `chat-relay`. With `--postgresql`, `all` selects
-only SMP and XFTP. Check both STORE_LOG modes for SMP and store_files
+only SMP and XFTP in release mode. Master mode also builds Chat Relay
+with PostgreSQL. Check both STORE_LOG modes for SMP and store_files
 for XFTP before activation. Keep PostgreSQL backups separate from local
 snapshots and Apache publication explicit in this mode.
 In default master mode, `all` also updates an
 existing Chat Relay using its own transient build unit and offline migration
 rehearsal. Its installed revision record binds the commit to the binary hash
-and toolchain versions so a compiler change triggers a rebuild. Keep
+plus the backend and toolchain versions. A compiler change triggers a rebuild. Keep
 release assets and architecture
 spellings tied to their upstream repositories. For SimpleXMQ, select numeric
 tags semantically across all GitHub release pages, including numeric tags
@@ -125,7 +126,11 @@ transient unit and directory. Keep Git validation
 enabled and use the exact SQLCipher gitlink when fetching its shallow history.
 Refresh the generated pages with the existing Apache publisher.
 The relay uses
-`simplex-relay.service` and stores its SQLite data in `/var/opt/simplex-relay`.
+`simplex-relay.service`. Keep SQLite data in `/var/opt/simplex-relay`.
+With PostgreSQL, use the dedicated local peer-authenticated `simplex_relay`
+database and rehearse migrations in a temporary socket-only cluster before
+activating the candidate. Keep the saved database dump alongside the cold
+filesystem snapshot. Refuse in-place backend changes.
 SMP and XFTP setup stage their INI and certificates for clearnet, Tor-only,
 or dual-network deployments. In dual mode one server identity advertises
 the public DNS name first and the onion name second. Keep the legacy
