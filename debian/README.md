@@ -295,10 +295,11 @@ units. Add `--refresh-apache` explicitly for the VPS3 publisher.
 
 Run `sudo update-simplex-servers all --build-master` to build and activate the
 current upstream `master` commit. Add `--build-only` to stop after artifact
-verification. SimpleXMQ master uses GHC 9.14.2 and Cabal 3.16.1.0 from
-GHCup. With `all`, Chat Relay builds separately using SimpleX Chat master's
-GHC 9.6.3 and Cabal 3.10.2.0. Both units keep independent GHCup and Cabal
-state. Debian supplies the native build prerequisites. A transient systemd service runs the build with an unprivileged
+verification. SimpleXMQ and Chat Relay master use GHC 9.14.2 and Cabal
+3.16.1.0 from GHCup. With `all`, Chat Relay builds separately. Both units
+keep independent GHCup and Cabal state. The Relay rebuilds when the saved
+toolchain versions differ from the current pins or are absent. Debian
+supplies the native build prerequisites. A transient systemd service runs the build with an unprivileged
 identity, one Cabal job, a 2200 MiB memory ceiling and a low-priority quota of one vCPU. The build
 uses GHC without optimization and caps the compiler heap at 1400 MiB for VPS3.
 It requires 10 GiB of free space and keeps the Cabal cache under

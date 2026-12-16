@@ -10,6 +10,7 @@ set -euo pipefail
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C
 readonly REPO=https://github.com/simplex-chat/simplexmq
 readonly CHAT_REPO=https://github.com/simplex-chat/simplex-chat
+readonly MASTER_GHC_VERSION=9.14.2 MASTER_CABAL_VERSION=3.16.1.0
 readonly BIN_DIR=/usr/local/bin UNIT_DIR=/etc/systemd/system
 readonly TOR_CONFIG=/etc/tor/torrc TOR_DATA=/var/lib/tor
 readonly TOR_UNIT=tor@default.service
@@ -810,7 +811,8 @@ build_master() {
 			mkdir -p "$TMPDIR"
 			cd "$STATE_DIRECTORY"
 			repo=$1 commit=$2 postgres=$3
-			shift 3
+			ghc_version=$4 cabal_version=$5
+			shift 5
 			if [[ ! -d src/.git ]]; then git init -q src; fi
 			cd src
 			git fetch --no-tags --depth=1 "$repo" "$commit"
@@ -821,7 +823,7 @@ build_master() {
 			build=$(mktemp -d "$STATE_DIRECTORY/build.${commit:0:12}.XXXXXXXX")
 			trap '\''rm -rf -- "$build"'\'' EXIT
 			source "$CREDENTIALS_DIRECTORY/ghcup-build"
-			prepare_haskell_toolchain 9.14.2 3.16.1.0
+			prepare_haskell_toolchain "$ghc_version" "$cabal_version"
 			git submodule update --init --recursive --depth 1
 			if ((postgres)); then
 				# Cabal fetches source-repository packages even when unused.
@@ -868,7 +870,7 @@ build_master() {
 				[[ -n $binary && $(realpath -e -- "$binary") == "$(realpath -e -- "$build")/"* && -x $binary ]]
 				install -m 0755 "$binary" "$STATE_DIRECTORY/${target#exe:}"
 			done
-		' build "$REPO.git" "$commit" "$POSTGRES" "${targets[@]}" ||
+		' build "$REPO.git" "$commit" "$POSTGRES" "$MASTER_GHC_VERSION" "$MASTER_CABAL_VERSION" "${targets[@]}" ||
 		error 'Master build failed. See journalctl -u simplexmq-build.service'
 
 	# Validate every artifact before stopping either service.
@@ -938,7 +940,7 @@ build_relay_master() (
 		error 'Could not resolve SimpleX Chat master'
 	[[ $commit =~ ^[0-9a-f]{40}$ && $ref == refs/heads/master ]] || error 'Unexpected SimpleX Chat master reference'
 	digest=$(sha256sum <"$binary")
-	if [[ -f $revision && $(<"$revision") == "$commit ${digest%% *}" ]]; then
+	if [[ -f $revision && $(<"$revision") == "$commit ${digest%% *} $MASTER_GHC_VERSION $MASTER_CABAL_VERSION" ]]; then
 		log "Chat Relay already matches master at $commit"
 		return 0
 	fi
@@ -962,7 +964,7 @@ build_relay_master() (
 			export TMPDIR="$work/tmp"
 			mkdir "$TMPDIR"
 			source "$CREDENTIALS_DIRECTORY/ghcup-build"
-			prepare_haskell_toolchain 9.6.3 3.10.2.0
+			prepare_haskell_toolchain "$3" "$4"
 			cd "$work"
 			git init -q
 			git fetch --depth=1 --no-tags "$1" "$2"
@@ -991,7 +993,8 @@ build_relay_master() (
 			install -m 0755 "$bin" "$work/candidate"
 			mv -fT "$work/candidate" "$STATE_DIRECTORY/candidate"
 			printf "%s\n" "$2" >"$STATE_DIRECTORY/revision"
-		' build "$CHAT_REPO.git" "$commit" || error 'Chat Relay build failed. See journalctl -u simplex-relay-build.service'
+		' build "$CHAT_REPO.git" "$commit" "$MASTER_GHC_VERSION" "$MASTER_CABAL_VERSION" ||
+		error 'Chat Relay build failed. See journalctl -u simplex-relay-build.service'
 	candidate=$state/candidate
 	[[ -f $candidate && ! -L $candidate && $(<"$state/revision") == "$commit" ]] || error 'Missing verified relay candidate'
 	staged=$(mktemp "$BIN_DIR/.simplex-chat-relay.XXXXXXXX")
@@ -1044,7 +1047,7 @@ build_relay_master() (
 		error "Relay stopped after failed activation; review state before restoring $backup"
 	fi
 	digest=$(sha256sum <"$binary")
-	printf '%s %s\n' "$commit" "${digest%% *}" >"$WORK/relay-installed-revision"
+	printf '%s %s %s %s\n' "$commit" "${digest%% *}" "$MASTER_GHC_VERSION" "$MASTER_CABAL_VERSION" >"$WORK/relay-installed-revision"
 	install -m 0600 "$WORK/relay-installed-revision" "$revision"
 	log "Installed Chat Relay master at $commit"
 )

@@ -82,8 +82,9 @@ Keep the Ianus deployment assets in the root-owned checkout. Build and test
 a separate copy under the transient build user. Install pinned GHC and Cabal
 through GHCup inside each build unit's private state. Verify the GHCup binary
 against the published architecture-specific digest and use pinned metadata.
-Ianus and SimpleXMQ master use GHC 9.14.2 and Cabal 3.16.1.0. Chat Relay retains the
-toolchain of SimpleX Chat master. Keep Ianus's toolchain versions in its
+Ianus, SimpleXMQ master, and Chat Relay master use GHC 9.14.2 and Cabal
+3.16.1.0. Keep one pair of version pins for both SimpleX build units.
+Keep Ianus's toolchain versions in its
 installed record and reject Ianus revisions that require the old compiler.
 Run Ianus source preparation before deciding to skip a build. Both SimpleX
 master branches can advance independently of the Ianus revision. Keep the
@@ -102,7 +103,8 @@ for XFTP before activation. Keep PostgreSQL backups separate from local
 snapshots and Apache publication explicit in this mode.
 In default master mode, `all` also updates an
 existing Chat Relay using its own transient build unit and offline migration
-rehearsal. Its installed revision record binds the commit to the binary hash. Keep
+rehearsal. Its installed revision record binds the commit to the binary hash
+and toolchain versions so a compiler change triggers a rebuild. Keep
 release assets and architecture
 spellings tied to their upstream repositories. For SimpleXMQ, select numeric
 tags semantically across all GitHub release pages, including numeric tags
