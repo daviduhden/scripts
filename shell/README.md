@@ -23,7 +23,9 @@ SecureBlue, `make install-shell` installs the files into
 `/var/home/${SECUREBLUE_USER}/.bashrc.d` (default user: `david`). The installer
 uses `chattr` to manage immutable attributes. Override `SECUREBLUE_USER` or
 `BASH_CONF_DST_DIR` to select another destination; your Bash configuration must
-source that directory's files.
+source that directory's files. With `DESTDIR`, both installation and
+removal use the staged path and skip `chattr`. Removal uses install
+records and preserves untracked files and changed content.
 
 Both `opencode` and `opencode-auto` set `JavaScriptCoreUseJIT=1` for the
 OpenCode process on SecureBlue. Only `opencode-auto` adds `--auto`.

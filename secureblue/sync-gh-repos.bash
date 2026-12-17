@@ -141,6 +141,7 @@ check_prereqs() {
 	require_cmd ssh
 	require_cmd git
 	require_cmd mktemp
+	require_cmd flock
 
 	if [ ! -d "$BASE_DIR" ]; then
 		error "Base directory $BASE_DIR does not exist"
@@ -157,15 +158,32 @@ check_prereqs() {
 sync_single_repo() (
 	local name="$1" ssh_url="$2" default_branch="$3"
 	local target="$BASE_DIR/$1" stage="" backup_dir="" lock="$BASE_DIR/.$1.sync.lock"
+	local lock_fd previous
 
 	if [[ ! $name =~ ^[a-zA-Z0-9._-]+$ || $name == . || $name == .. ]]; then
 		error "Invalid repository directory name: $name"
 		return 1
 	fi
-	mkdir -- "$lock" || {
+	# Keep a stable inode across invocations. Closing the descriptor releases
+	# the lock even after an uncatchable signal.
+	[[ -d $lock ]] || mkdir -m 700 -- "$lock" || return 1
+	[[ -d $lock && ! -L $lock && -O $lock ]] || {
+		error "Unsafe sync lock: $lock"
+		return 1
+	}
+	exec {lock_fd}<"$lock" || return 1
+	flock -n "$lock_fd" || {
 		error "Cannot acquire sync lock: $lock"
 		return 1
 	}
+	if [[ ! -e $target && ! -L $target ]]; then
+		for previous in "$BASE_DIR/.$name.backup."*/checkout; do
+			if [[ -e $previous || -L $previous ]]; then
+				error "Missing checkout. Review retained backups and restore the intended checkout to $target before retrying. Found $previous"
+				return 1
+			fi
+		done
+	fi
 	trap '
 		if [ -n "$backup_dir" ] && [ -d "$backup_dir/checkout" ] &&
 			[ ! -e "$target" ] && [ ! -L "$target" ]; then
@@ -174,7 +192,6 @@ sync_single_repo() (
 		fi
 		[ -z "$stage" ] || rm -rf -- "$stage"
 		[ -z "$backup_dir" ] || rmdir -- "$backup_dir" 2>/dev/null || true
-		rmdir -- "$lock" || warn "Could not remove sync lock: $lock"
 	' EXIT
 	trap 'exit 1' HUP INT TERM
 	stage=$(mktemp -d "$BASE_DIR/.$name.stage.XXXXXX") || return 1

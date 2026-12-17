@@ -36,6 +36,10 @@ Install with `make install-perl` on POSIX systems or
 
 ## File safety and audit status
 
+`normalize-files` disables optional Git index writes when reporting status.
+Previously modified paths remain eligible for normalization. Preview the
+changes before applying them. An explicit report is written even in preview.
+
 `normalize-files` reads content in chunks capped by `--max-bytes`, rejects
 read failures, and compares path/handle identity and modification metadata
 before and after reading and before replacement. These checks detect common

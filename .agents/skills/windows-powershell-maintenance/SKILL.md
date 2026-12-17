@@ -216,13 +216,23 @@ already-installed PSScriptAnalyzer; it does not install it.
   Associate cached releases with the upstream archive SHA-256 and hashes of
   every extracted file. Reuse only matching caches and prune only attributable
   packages. Limit native version probes in duration and output size.
-- `-UpdateCodexDaemon` invokes `codex app-server daemon update` when selected
-  Codex is managed and verified. The daemon selects latest stable separately
-  from `-CodexVersion`. Respect `CODEX_HOME`, skip mutation with `-Check`, and
+- Use `New-CliDownloadDirectory` for temporary AI CLI downloads. Check
+  ownership, ancestor replacement rights and reparse points at the chosen
+  root and recheck the created child for inherited rights. Keep the profile
+  fallback subject to the same checks as the system temporary directory.
+- Selecting Codex automatically compares the daemon with the verified CLI.
+  Synchronize drift with `codex app-server daemon update --from-cli --yes`,
+  including when the CLI is pinned. Keep `-UpdateCodexDaemon` for compatibility.
+  Respect `CODEX_HOME`, skip mutation with `-Check`, and
   propagate nonzero or unsupported results without skipping Crush. Never run
   this lifecycle command during validation: it may restart a running daemon.
   Use `pwsh -NoProfile -File windows/tests/test-update-ai-clis.ps1` for offline
   archive, incomplete-cache, activation-lock, daemon, and dispatch regressions.
+  Run `powershell.exe -NoProfile -File windows/tests/test-opencode-service.ps1`
+  on Windows for the 5.1 fallback. Its selector and service fixtures share
+  `tests/fixtures/ai-cli-contract.csv` with `tests/test_ai_cli_updates.pl`.
+  Keep drive-relative paths out of OpenCode state discovery without relying
+  on .NET Core-only APIs.
 - `update-xerj.ps1` is a release-download updater: it verifies the archive's
   SHA-256 against an exact published filename/digest line before reading only
   the expected executable entry. Keep its per-user destination and absolute

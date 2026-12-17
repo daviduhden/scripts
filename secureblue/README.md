@@ -61,6 +61,18 @@ in [../shell/README.md](../shell/README.md). `update-xerj` uses the auxiliary
 `release-verify.pl` and `xerj-config.pl` helpers installed beside the command
 without their source extensions; they are not user-facing commands.
 
+## Repository synchronization
+
+`sync-gh-repos` uses `flock` on a persistent `.<name>.sync.lock` directory
+inside `BASE_DIR`. The lock is released when the last descriptor closes.
+Leave that directory in place. Finish any run of the earlier version before
+switching to this locking scheme.
+
+If publication was interrupted and the checkout is missing, the command
+stops when it finds a retained `.<name>.backup.*/checkout`. Inspect the
+saved branches and working files, restore the intended checkout to
+`BASE_DIR/<name>`, then retry. Backups are retained for manual review.
+
 ## AI CLI updates
 
 For missing command-line dependencies, helpers such as `down-music` and

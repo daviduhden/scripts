@@ -391,6 +391,27 @@ subtest 'failed install record publication restores the previous command' =>
         "#!/bin/bash\nprintf old\n",
         'previous command bytes survive the failed install'
     );
+    write_file( "$mock/mv", <<'SH' );
+#!/bin/sh
+"$REAL_MV" "$@" || exit 1
+case "$2" in */.scripts-stage.*/program) exit 1 ;; esac
+SH
+    my $interrupted = run_command(
+        cmd     => \@install,
+        cwd     => $REPO,
+        env     => env_with( PATH => "$mock:$ENV{PATH}", REAL_MV => $mv ),
+        timeout => 30,
+    );
+    isnt( $interrupted->{returncode}, 0, 'interrupted after program rename' );
+    is(
+        slurp("$bin/sample"),
+        "#!/bin/bash\nprintf old\n",
+        'restored before record commit'
+    );
+    mkdir "$bin/.scripts-stage.pending" or die "mkdir: $!";
+    my $blocked = run_command( cmd => \@install, cwd => $REPO, timeout => 30 );
+    isnt( $blocked->{returncode}, 0, 'stale publication requires review' );
+    rmdir "$bin/.scripts-stage.pending" or die "rmdir: $!";
     my $retry = run_command( cmd => \@install, cwd => $REPO, timeout => 30 );
     is( $retry->{returncode}, 0, 'the install can be retried safely' );
   };
@@ -436,6 +457,11 @@ subtest 'AI CLI and xerj platform commands install and uninstall' => sub {
         my @helpers =
           map { "$stage/usr/local/bin/$_" }
           qw(ensure-runtime-command update-ai-clis-linux release-verify xerj-clients xerj-config);
+
+        if ( $platform eq 'debian' ) {
+            push @helpers, "$stage/usr/local/bin/simplex-recovery",
+              "$stage/usr/local/bin/simplex-relay-check";
+        }
         ok( -x $_, "$_ is staged beside its caller" ) for @helpers;
 
         for my $command (@commands) {
@@ -643,6 +669,60 @@ subtest 'shell install restores attribute after copy failure' => sub {
         [ '-i',       '+i' ],
         'immutable attribute is restored after failure'
     );
+};
+
+subtest 'shell staging skips attributes and protects local edits' => sub {
+    my $stage = new_tempdir('shell-stage-');
+    my $make  = find_command('make');
+    my $live  = "$stage/home";
+    my $file  = "$stage/pkg$live/aliases.bash";
+    make_path($live);
+    write_file( "$live/aliases.bash", "live\n" );
+    write_file( "$stage/chattr",      "#!/bin/sh\nexit 88\n" );
+    chmod 0755, "$stage/chattr" or die "chmod: $!";
+    my $invoke = sub {
+        my ($target) = @_;
+        return run_command(
+            cmd => [
+                $make,                $target,
+                "DESTDIR=$stage/pkg", "BASH_CONF_DST_DIR=$live"
+            ],
+            env     => env_with( PATH => "$stage:$ENV{PATH}" ),
+            cwd     => $REPO,
+            timeout => 30,
+        )->{returncode};
+    };
+    is( $invoke->('install-shell'), 0, 'staging succeeds without chattr' );
+    ok( -f $file, 'shell helper installed in stage' );
+    write_file( $file, "local\n" );
+    isnt( $invoke->('uninstall-shell'), 0, 'modification reported' );
+    is( slurp($file),                "local\n", 'modified file preserved' );
+    is( slurp("$live/aliases.bash"), "live\n",  'live tree unchanged' );
+    ok( !-e "$stage/pkg$live/environment.bash", 'unchanged helper removed' );
+};
+
+subtest 'developer tools preserve changed commands and configuration' => sub {
+    my $stage = new_tempdir('tools-stage-');
+    my @make  = (
+        find_command('make'),      "DESTDIR=$stage",
+        'TESTS_FORMAT_DIR=/tools', 'TESTS_FORMAT_PROFILE_DIR=/login'
+    );
+    my $run = sub {
+        my ($target) = @_;
+        return run_command(
+            cmd     => [ @make, $target ],
+            cwd     => $REPO,
+            timeout => 30
+        )->{returncode};
+    };
+    is( $run->('install-tests-format'), 0, 'tools installed' );
+    my @files = (
+        "$stage/tools/validate-shell", "$stage/tools/config/clang-format-all"
+    );
+    push @files, "$stage/login/scripts-tests-format.sh";
+    write_file( $_, "edited\n" ) for @files;
+    isnt( $run->('uninstall-tests-format'), 0, 'drift reported' );
+    is( slurp($_), "edited\n", 'changed file survives' ) for @files;
 };
 
 subtest 'Python is confined to the Relay helper' => sub {

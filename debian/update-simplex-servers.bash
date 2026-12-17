@@ -26,9 +26,9 @@ CONFIG_PENDING=''
 INIT_STAGE=''
 TOR_PENDING=''
 TOR_PREVIOUS=''
-PREVIOUS=''
-ACTIVATING=0
 POSTGRES=0
+MQ_COMMIT=''
+RELAY_COMMIT=''
 
 log() { printf '%s [INFO] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*"; }
 warn() { printf '%s [WARN] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >&2; }
@@ -77,6 +77,8 @@ Options:
   --build-master    Build master for existing services. With all, update SMP,
                     XFTP and Chat Relay. Publish SMP/XFTP pages after activation.
   --build-only      With --build-master, build and verify without activation.
+  --mq-commit SHA   Pin SimpleXMQ for --build-master --build-only (40 hex).
+  --relay-commit SHA  Pin SimpleX Chat for a build-only run (40 hex).
   --check           Compare installed binaries with verified release metadata.
   --refresh-apache  Publish the generated pages on an existing VPS3 deployment.
   --version TAG     Select a stable vX.Y.Z release for SMP/XFTP or chat-relay.
@@ -87,11 +89,6 @@ HELP
 
 cleanup() {
 	local file
-	if ((ACTIVATING)) && [[ -n $PREVIOUS ]]; then
-		warn "Recovery binary retained at $PREVIOUS"
-	else
-		if [[ -n $PREVIOUS ]]; then rm -f -- "$PREVIOUS"; fi
-	fi
 	for file in "$PENDING" "$UNIT_PENDING" "$CONFIG_PENDING" "$TOR_PENDING" "$TOR_PREVIOUS"; do
 		if [[ -n $file ]]; then rm -f -- "$file"; fi
 	done
@@ -511,59 +508,6 @@ update_coturn() {
 	fi
 }
 
-# Existing deployments can keep root-owned configuration, custom units and drop-ins.
-replace_simplexmq() {
-	local binary=$1 config=$2 state=$3 unit=$4 ini=${5:-} commit=${6:-}
-	local backup needed available directory active=0
-	if [[ -n $ini ]]; then
-		[[ -f $ini && ! -L $ini ]] || error "Unexpected INI path: $ini"
-		CONFIG_PENDING=$(mktemp "$config.source-code.XXXXXXXX")
-		cp -a -- "$ini" "$CONFIG_PENDING"
-		# Preserve custom source locations, but keep upstream commit links current.
-		sed -Ei "s|^([[:space:]]*source_code[[:space:]]*=[[:space:]]*)https://github[.]com/simplex-chat/simplexmq/tree/[[:xdigit:]]{7,40}[[:space:]]*$|\1$REPO/tree/$commit|" "$CONFIG_PENDING"
-	fi
-	for directory in "$config" "$state"; do
-		[[ -d $directory && ! -L $directory ]] || error "Unexpected state or configuration directory: $directory"
-	done
-	needed=$(du -sb -- "$config" "$state" | awk '{total += $1} END {printf "%.0f", total}')
-	available=$(df -B1 --output=avail /root | tail -n 1)
-	((available >= needed + 536870912)) || error "Insufficient space for $unit recovery snapshot"
-	backup=$(mktemp -d "/root/simplex-$unit.XXXXXXXX")
-	cp -a -- "$binary" "$backup/binary"
-	if systemctl is-active --quiet "$unit"; then
-		active=1
-		if ! systemctl stop "$unit" || [[ $(systemctl show -p Result --value "$unit") != success ]]; then
-			systemctl start "$unit"
-			error "Could not stop $unit cleanly"
-		fi
-	fi
-	if ! cp -a -- "$config" "$state" "$backup/"; then
-		if ((active)); then systemctl start "$unit"; fi
-		error "Could not snapshot $unit; recovery directory: $backup"
-	fi
-	if [[ -n $ini ]]; then
-		if ! mv -Tf -- "$CONFIG_PENDING" "$ini"; then
-			if ((active)); then systemctl start "$unit"; fi
-			error "Could not update the source link for $unit"
-		fi
-		CONFIG_PENDING=''
-	fi
-	if ! mv -Tf -- "$PENDING" "$binary"; then
-		if [[ -n $ini ]]; then cp -a -- "$backup/${config##*/}/${ini##*/}" "$ini"; fi
-		if ((active)); then systemctl start "$unit"; fi
-		error "Could not replace $unit; recovery directory: $backup"
-	fi
-	PENDING=''
-	log "Recovery snapshot retained at $backup"
-	if ((active)); then
-		# A candidate can change persisted state as soon as it starts.
-		if ! systemctl start "$unit" || ! sleep 2 || ! systemctl is-active --quiet "$unit"; then
-			systemctl stop "$unit"
-			error "$unit stopped after failed activation; review state compatibility before restoring $backup"
-		fi
-	fi
-}
-
 server_asset() {
 	local suffix=""
 	if ((POSTGRES)); then suffix=-postgres; fi
@@ -573,7 +517,7 @@ server_asset() {
 publish_server() {
 	local server=$1 tag=$2 arch=$3 helper=$4 repo=$5 network=$6 public_host=$7 check=$8
 	local name="$1-server" unit_name="$1-server" account=$1 data=simplex asset url digest actual banner
-	local binary unit uid gid active=0 same=0 mode target options existing=0 current available
+	local binary unit uid gid same=0 mode target options existing=0 current available
 	asset=$(server_asset "$server" "$arch")
 	case "$server" in
 	xftp) data=simplex-xftp ;;
@@ -622,8 +566,9 @@ publish_server() {
 		actual=$(sha256sum -- "$binary")
 		if [[ ${actual%% *} == "${digest#sha256:}" ]]; then same=1; fi
 	fi
-	if ((POSTGRES && ! same)) && [[ -n $network || ! -f $unit || ! -f $binary ]] && systemctl is-active --quiet "$unit_name.service"; then
-		error "Update active $name without --setup first to preserve the cold snapshot"
+	if ((! same)) && { [[ -n $network && -f $binary && -f $unit ]] ||
+		{ [[ ! -f $unit || ! -f $binary ]] && systemctl is-active --quiet "$unit_name.service"; }; }; then
+		error "Update $name without --setup first to preserve the cold snapshot"
 	fi
 	if [[ $server != chat-relay && -z $network && -f $binary && -f $unit ]]; then
 		existing=1
@@ -700,34 +645,12 @@ publish_server() {
 		return
 	fi
 
-	if systemctl is-active --quiet "$unit_name.service"; then
-		active=1
-		[[ -f $binary ]] || error "Active $name has no managed binary at $binary"
+	if [[ $server == chat-relay && -f $binary ]]; then
+		activate_relay_candidate "$PENDING" "$binary" "$unit_name.service" ''
+	else
+		mv -Tf -- "$PENDING" "$binary"
 	fi
-	if [[ -f $binary ]]; then
-		PREVIOUS=$(mktemp "$BIN_DIR/.$name.previous.XXXXXXXX")
-		ln -fT -- "$binary" "$PREVIOUS"
-	fi
-	# Cleanup retains the previous inode if interrupted during activation.
-	# The explicit rollback below handles a failed systemd restart.
-	ACTIVATING=1
-	mv -Tf -- "$PENDING" "$binary"
 	PENDING=''
-	if ((active)) && ! systemctl restart "$unit_name.service"; then
-		if ! mv -Tf -- "$PREVIOUS" "$binary"; then
-			log "Recovery binary retained at $PREVIOUS"
-			PREVIOUS=''
-			error "Could not restore $name"
-		fi
-		PREVIOUS=''
-		systemctl restart "$unit_name.service" || error "Previous binary restored, but $name failed to restart"
-		error "Update failed; previous $name binary restored"
-	fi
-	ACTIVATING=0
-	if [[ -n $PREVIOUS ]]; then
-		rm -f -- "$PREVIOUS"
-		PREVIOUS=''
-	fi
 	log "$name $tag installed at $binary"
 	if [[ -n $network ]]; then setup_server "$server" "/etc/opt/$data" "/var/opt/$data" "$uid" "$gid" "$network" "$public_host"; fi
 }
@@ -761,10 +684,12 @@ build_master() {
 	local -A versions=()
 
 	require_cmd git
-	read -r commit remote_ref < <(timeout 60s git -C / ls-remote --exit-code "$REPO.git" refs/heads/master) ||
-		error 'Could not resolve SimpleXMQ master'
-	[[ $commit =~ ^[0-9a-f]{40}$ && $remote_ref == refs/heads/master ]] ||
-		error 'Unexpected SimpleXMQ master reference'
+	if [[ -n $MQ_COMMIT ]]; then commit=$MQ_COMMIT; else
+		read -r commit remote_ref < <(timeout 60s git -C / ls-remote --exit-code "$REPO.git" refs/heads/master) ||
+			error 'Could not resolve SimpleXMQ master'
+		[[ $commit =~ ^[0-9a-f]{40}$ && $remote_ref == refs/heads/master ]] ||
+			error 'Unexpected SimpleXMQ master reference'
+	fi
 	for server in "${servers[@]}"; do
 		binary=$BIN_DIR/$server-server
 		record=/var/lib/simplexmq-$server-postgresql-revision
@@ -875,6 +800,8 @@ build_master() {
 			for target in "$@"; do
 				binary=$("$cabal" list-bin -v0 --builddir="$build" --project-file=cabal.project.build --with-compiler="$STATE_DIRECTORY/bin/ghc" --disable-optimization "$target" | tail -n 1)
 				[[ -n $binary && $(realpath -e -- "$binary") == "$(realpath -e -- "$build")/"* && -x $binary ]]
+				record_haskell_build "${target#exe:}" "$commit" "postgres=$postgres" cabal.project.build "$build/cache/plan.json" "$binary" \
+					"target=$target" "optimization=disabled" "sqlcipher=${gitlink:-unused}" "direct_sqlcipher=${dependency:-unused}"
 				install -m 0755 "$binary" "$STATE_DIRECTORY/${target#exe:}"
 			done
 		' build "$REPO.git" "$commit" "$POSTGRES" "$MASTER_GHC_VERSION" "$MASTER_CABAL_VERSION" "${targets[@]}" ||
@@ -957,27 +884,6 @@ check_relay_storage() {
 	fi
 }
 
-# Restore only the Relay schemas into a disposable local cluster.
-rehearse_relay_postgres() {
-	local staged=$1 backup=$2 check=$3 pg_bin=$4
-	local socket=$check/socket
-	runuser -u relay -- pg_dump -w -Fc --strict-names --lock-wait-timeout=15s -d "$RELAY_PG_URI" \
-		--schema=relay_chat_schema --schema=relay_agent_schema >"$backup/relay.dump"
-	install -d -m 0700 -o relay -g relay "$socket"
-	runuser -u relay -- "$pg_bin/initdb" -D "$check/db" --auth-local=peer --auth-host=reject \
-		--locale=C.UTF-8 >"$backup/initdb.log" 2>&1
-	runuser -u relay -- "$pg_bin/pg_ctl" -D "$check/db" -l "$check/postgresql.log" \
-		-o "-c listen_addresses= -k $socket" -w start
-	local uri="postgresql://relay@/$RELAY_PG_DATABASE?host=$socket"
-	runuser -u relay -- "$pg_bin/createdb" -w -h "$socket" "$RELAY_PG_DATABASE"
-	runuser -u relay -- pg_restore -w --exit-on-error --no-owner --no-acl -d "$uri" <"$backup/relay.dump"
-	systemd-run --quiet --wait --collect --pipe -p User=relay -p PrivateNetwork=yes -p ProtectSystem=strict \
-		-p "ReadWritePaths=$check" /usr/bin/timeout --kill-after=5s 60s "$staged" --maintenance --yes-migrate --execute /help \
-		-d "$uri" --schema-prefix=relay --temp-folder "$check" </dev/null >"$backup/offline-migration.log" 2>&1 ||
-		error "PostgreSQL Relay rehearsal failed. See $backup/offline-migration.log"
-	runuser -u relay -- "$pg_bin/pg_ctl" -D "$check/db" -m fast -w stop
-}
-
 record_relay_revision() {
 	local binary=$1 commit=$2 backend=$3 revision=$4 digest
 	digest=$(sha256sum <"$binary")
@@ -989,36 +895,27 @@ build_relay_master() (
 	local build_only=$1 binary=$BIN_DIR/simplex-chat-relay unit=simplex-relay.service
 	local state=/var/lib/private/simplex-relay-build commit ref digest candidate installed expected
 	local revision=/var/lib/simplex-relay-installed-revision
-	local backup='' check='' staged='' override='' stopped=0 activated=0
+	local staged=''
 	local pg_bin='' backend=sqlite probe=relay fresh=0 unit_pending=''
 	if ((POSTGRES)); then backend=postgresql; fi
 	trap '
 		rm -f -- "$staged" "$unit_pending"
-		if [[ -n $pg_bin && -n $check && -f $check/db/postmaster.pid ]]; then
-			if ! runuser -u relay -- "$pg_bin/pg_ctl" -D "$check/db" -m fast -w stop; then
-				warn "PostgreSQL rehearsal directory retained at $check"
-				check=""
-			fi
-		fi
-		if [[ -n $check ]]; then rm -rf -- "$check"; fi
-		if [[ -n $override ]]; then rm -f -- "$override"; systemctl daemon-reload; fi
-		if [[ $stopped == 1 && $activated == 0 ]]; then systemctl start "$unit"; fi
 	' EXIT
 
 	if ((! build_only)); then check_relay_storage; fi
-	if [[ ! -x $binary || ! -f $UNIT_DIR/$unit ]]; then
+	if ((! build_only)) && [[ ! -x $binary || ! -f $UNIT_DIR/$unit ]]; then
 		((POSTGRES)) || error 'Expected an existing Chat Relay installation'
-		if ((! build_only)); then
-			[[ ! -e $binary && ! -L $binary && ! -e $UNIT_DIR/$unit && ! -L $UNIT_DIR/$unit ]] ||
-				error 'Incomplete Relay installation. Review the existing files first'
-			fresh=1
-		fi
+		[[ ! -e $binary && ! -L $binary && ! -e $UNIT_DIR/$unit && ! -L $UNIT_DIR/$unit ]] ||
+			error 'Incomplete Relay installation. Review the existing files first'
+		fresh=1
 	fi
 	if ! id relay >/dev/null 2>&1; then probe=nobody; fi
 	for command_name in git curl systemd-run; do require_cmd "$command_name"; done
-	read -r commit ref < <(timeout 60s git -C / ls-remote --exit-code "$CHAT_REPO.git" refs/heads/master) ||
-		error 'Could not resolve SimpleX Chat master'
-	[[ $commit =~ ^[0-9a-f]{40}$ && $ref == refs/heads/master ]] || error 'Unexpected SimpleX Chat master reference'
+	if [[ -n $RELAY_COMMIT ]]; then commit=$RELAY_COMMIT; else
+		read -r commit ref < <(timeout 60s git -C / ls-remote --exit-code "$CHAT_REPO.git" refs/heads/master) ||
+			error 'Could not resolve SimpleX Chat master'
+		[[ $commit =~ ^[0-9a-f]{40}$ && $ref == refs/heads/master ]] || error 'Unexpected SimpleX Chat master reference'
+	fi
 	if ((! build_only && ! fresh)); then
 		digest=$(sha256sum <"$binary")
 		expected="$commit ${digest%% *} $MASTER_GHC_VERSION $MASTER_CABAL_VERSION"
@@ -1082,6 +979,8 @@ build_relay_master() (
 			"$cabal" build "${opts[@]}" -j1 exe:simplex-chat
 			bin=$("$cabal" list-bin -v0 "${opts[@]}" exe:simplex-chat | tail -n 1)
 			[[ -n $bin && $(realpath -e -- "$bin") == "$(realpath -e -- "$work/dist-newstyle")/"* && -x $bin ]]
+			record_haskell_build relay "$2" "postgres=$5" cabal.project.build "$work/dist-newstyle/cache/plan.json" "$bin" \
+				"target=exe:simplex-chat" "optimization=disabled" "sqlcipher=${gitlink:-unused}" "direct_sqlcipher=${dep:-unused}"
 			install -m 0755 "$bin" "$work/candidate"
 			mv -fT "$work/candidate" "$STATE_DIRECTORY/candidate"
 			printf "%s\n" "$2" >"$STATE_DIRECTORY/revision"
@@ -1133,63 +1032,22 @@ build_relay_master() (
 		pg_version=$(runuser -u relay -- psql -XAtw -d "$RELAY_PG_URI" -c 'SHOW server_version_num')
 		[[ $pg_version =~ ^[0-9]{6}$ ]] || error 'Unexpected PostgreSQL server version'
 		pg_bin=/usr/lib/postgresql/${pg_version:0:2}/bin
-		for command_name in initdb pg_ctl createdb; do
+		for command_name in initdb pg_ctl createdb psql; do
 			[[ -x $pg_bin/$command_name ]] || error "Missing PostgreSQL rehearsal tool: $pg_bin/$command_name"
 		done
 		for command_name in pg_dump pg_restore; do require_cmd "$command_name"; done
 	fi
 	systemctl is-active --quiet "$unit" || error 'Expected an active Chat Relay service'
-	for command_name in rsync lsof; do require_cmd "$command_name"; done
-	if ((! POSTGRES)); then require_cmd python3; fi
-	backup=$(mktemp -d /root/simplex-relay-master.XXXXXXXX)
-	cp -a -- "$binary" "$UNIT_DIR/$unit" "$backup/"
-	log "Chat Relay recovery snapshot: $backup"
-	systemctl stop "$unit"
-	stopped=1
-	[[ $(systemctl show "$unit" -p MainPID --value) == 0 ]] || error 'Relay process is still running'
-	if lsof +D "$RELAY_DATA" >"$backup/open-files" 2>&1; then error 'Relay state is still in use'; fi
-	rsync -aHAX "$RELAY_DATA/" "$backup/state/"
-	local snapshot_diff
-	snapshot_diff=$(rsync -aHAXnci --delete "$RELAY_DATA/" "$backup/state/")
-	[[ -z $snapshot_diff ]] ||
-		error 'Relay snapshot verification failed'
-	check=$(mktemp -d /var/opt/.simplex-relay-check.XXXXXXXX)
-	if ((POSTGRES)); then
-		chown relay:relay "$check"
-		rehearse_relay_postgres "$staged" "$backup" "$check" "$pg_bin"
-	else
-		rsync -aHAX "$backup/state/" "$check/"
-		chown relay:relay "$check"
-		systemd-run --quiet --wait --collect --pipe -p User=relay -p PrivateNetwork=yes -p ProtectSystem=strict \
-			-p "ReadWritePaths=$check" /usr/bin/timeout 60s "$staged" --maintenance --yes-migrate --execute /help \
-			-d "$check/relay" --temp-folder "$check" </dev/null >"$backup/offline-migration.log" 2>&1 ||
-			error "Relay migration rehearsal failed. See $backup/offline-migration.log"
-		local migration_check=${runtime_script%/*}/simplex-relay-check
-		if [[ $runtime_script == *.bash ]]; then migration_check+=.py; fi
-		python3 "$migration_check" "$backup/state" "$check"
-		local dropins=/run/systemd/system/$unit.d exec_line
-		exec_line=$(grep '^ExecStart=' "$UNIT_DIR/$unit")
-		[[ $exec_line == "ExecStart=$binary "* && $exec_line != *$'\n'* ]] ||
-			error 'Unexpected Relay ExecStart'
-		mkdir -p "$dropins"
-		override=$(mktemp "$dropins/99-update-migrations.XXXXXXXX.conf")
-		printf '[Service]\nExecStart=\n%s --yes-migrate\n' "$exec_line" >"$override"
-		systemctl daemon-reload
-	fi
-	chown --reference="$binary" "$staged"
-	chmod --reference="$binary" "$staged"
-	mv -fT "$staged" "$binary"
-	activated=1
-	if ! systemctl start "$unit" || ! sleep 5 || ! systemctl is-active --quiet "$unit" ||
-		[[ $(systemctl show "$unit" -p NRestarts --value) != 0 ]]; then
-		systemctl stop "$unit"
-		error "Relay stopped after failed activation; review state before restoring $backup"
-	fi
+	activate_relay_candidate "$staged" "$binary" "$unit" "$pg_bin"
 	record_relay_revision "$binary" "$commit" "$backend" "$revision"
 	log "Installed Chat Relay master at $commit"
 )
 
 main() {
+	local recovery=${runtime_script%/*}/simplex-recovery
+	if [[ $runtime_script == *.bash ]]; then recovery+=.bash; fi
+	# shellcheck source=/dev/null
+	source "$recovery"
 	local page=1 refresh=0 check=0 master=0 build_only=0
 	local selection=${1:-} requested='' network='' public_host='' endpoint tag arch script_dir helper command_name server
 	local repo=$REPO label='[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?'
@@ -1223,6 +1081,11 @@ main() {
 		--postgresql) POSTGRES=1 ;;
 		--build-master) master=1 ;;
 		--build-only) build_only=1 ;;
+		--mq-commit | --relay-commit)
+			[[ ${2:-} =~ ^[0-9a-f]{40}$ ]] || error "Expected a full commit ID for $1"
+			if [[ $1 == --mq-commit ]]; then MQ_COMMIT=$2; else RELAY_COMMIT=$2; fi
+			shift
+			;;
 		--check) check=1 ;;
 		--refresh-apache) refresh=1 ;;
 		--version)
@@ -1260,6 +1123,11 @@ main() {
 		error 'WebRTC follows APT; --version applies to SimpleX binaries only'
 	fi
 
+	if [[ -n $MQ_COMMIT || -n $RELAY_COMMIT ]]; then
+		((build_only)) || error 'Explicit revisions require --build-only'
+		[[ -z $MQ_COMMIT || $selection != chat-relay ]] || error 'Select SMP or XFTP for --mq-commit'
+		[[ -z $RELAY_COMMIT || $selection == all || $selection == chat-relay ]] || error 'Select Chat Relay for --relay-commit'
+	fi
 	if ((build_only && ! master)); then error '--build-only requires --build-master'; fi
 	if ((master)); then
 		if ((check)) || [[ -n $network || -n $requested || $selection == webrtc ]]; then
@@ -1298,6 +1166,7 @@ main() {
 		done
 	else
 		require_cmd flock
+		if ((! build_only)) && [[ $selection != chat-relay && $selection != webrtc ]]; then require_cmd diff; fi
 		exec 9>/run/update-simplex-servers.lock
 		flock -n 9 || error 'Another SimpleX update is running'
 		exec 8>/run/lock/simplex-update.lock

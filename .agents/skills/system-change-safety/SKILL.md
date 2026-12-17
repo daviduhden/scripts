@@ -139,6 +139,14 @@ description: >-
 - `debian/update-simplex-servers.bash` verifies official asset digests and
   probes the staged server as an unprivileged user. Keep existing SimpleX
   units and data intact. Restart only a previously active service on update.
+  Keep activation in the sourced simplex-recovery helper. Store each
+  SimpleXMQ configuration and state tree in separate config and state
+  directories, even though their basenames match. Reject setup with a
+  changed binary on an existing installation. Exercise delayed restart
+  failures, and use the same Relay rehearsal for releases and master.
+  Initialize the temporary PostgreSQL cluster as postgres. Restore and
+  rehearse as an ordinary relay role, checking both schema owners and
+  tables before and after the migration.
   If a candidate may have migrated data, leave the failed unit stopped for
   recovery review. For new PostgreSQL setups, require an empty schema owned
   by the service account. Never switch existing STORE_LOG modes in place. Keep Tor provisioning opt-in. The

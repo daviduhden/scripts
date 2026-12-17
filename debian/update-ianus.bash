@@ -129,6 +129,15 @@ build_targets() {
 	fi
 }
 
+# A successful start job can be followed by a crash during initialization.
+verify_ianus_activation() {
+	local attempt
+	for ((attempt = 0; attempt < 5; attempt++)); do
+		sleep 1 && systemctl is-active --quiet ianus.service &&
+			[[ $(systemctl show ianus.service -p NRestarts --value) == 0 ]] || return 1
+	done
+}
+
 main() {
 	local ref=refs/heads/main build_only=0 commit compiler cabal_version command_name digest stamp
 	local previous=none header snapshot backend=sqlite
@@ -278,6 +287,8 @@ main() {
 					[[ $banner == *"($backend)" ]] || { echo "Ianus backend mismatch" >&2; exit 1; }
 				fi
 				[[ $(sha256sum <"$lock") == "$hash" ]]
+				record_haskell_build ianus "$6" "$backend" "$project" "$build/dist-newstyle/cache/plan.json" "$binary" \
+					"optimization=disabled" "ghc_options=-Werror" "sources_sha256=${hash%% *}" "$(<"$lock")"
 				install -m 0600 "$lock" "$build/sources.lock"
 				install -m 0600 "$build/dist-newstyle/cache/plan.json" "$build/plan.json"
 				install -m 0755 "$binary" "$build/ianus"
@@ -287,7 +298,7 @@ main() {
 			} 3>&-
 			printf "built %s\n" "${hash%% *}" >&3
 			cat "$lock" >&3
-		' build "$WORK/src" "$previous" "$backend" "$compiler" "$cabal_version" >"$snapshot"
+		' build "$WORK/src" "$previous" "$backend" "$compiler" "$cabal_version" "$commit" >"$snapshot"
 	IFS= read -r header <"$snapshot" || error 'Missing Ianus build source record'
 	if [[ $previous != none && $header == "unchanged $previous" ]]; then
 		printf 'Ianus %s and its prepared dependencies are already installed.\n' "$commit"
@@ -304,10 +315,22 @@ main() {
 			error 'Active Ianus service requires /etc/ianus/postgres-dsn'
 		fi
 	fi
+	local was_active=0
+	if systemctl is-active --quiet ianus.service; then was_active=1; fi
+	# Deployment scripts come from the selected root-owned checkout.
+	[[ -f $WORK/src/scripts/install.sh && ! -L $WORK/src/scripts/install.sh ]] ||
+		error 'Expected a regular Ianus deployment script'
+	git -C "$WORK/src" diff --quiet HEAD -- scripts/install.sh ||
+		error 'Ianus installation script changed after checkout'
 	DESTDIR='' "$WORK/src/scripts/install.sh" "$BUILD_STATE/ianus"
 	systemd-sysusers /usr/local/lib/sysusers.d/ianus.conf
 	systemctl daemon-reload
-	systemctl try-restart ianus.service
+	if ((was_active)); then
+		if ! systemctl try-restart ianus.service || ! verify_ianus_activation; then
+			systemctl stop ianus.service || printf '%s\n' 'Failed to stop Ianus' >&2
+			error "Ianus $commit failed activation. Revision not recorded. Inspect journalctl -u ianus.service and storage compatibility before restoring"
+		fi
+	fi
 	digest=$(sha256sum <"$INSTALLED_BINARY")
 	stamp=$(mktemp "$WORK/installed-revision.XXXXXXXX")
 	printf '%s %s %s %s %s %s\n' "$commit" "${digest%% *}" "$compiler" "$cabal_version" "$backend" "$BUILD_POLICY" >"$stamp"

@@ -1,0 +1,11 @@
+Selectors,Check,Running,After,Exit,Changes
+codex unknown-agent,1,2.0.0,2.0.0,2,0
+all opencode,1,2.0.0,2.0.0,2,0
+codex codex,0,1.9.0,2.0.0,0,1
+opencode,0,stopped,stopped,0,0
+opencode,0,2.0.0,2.0.0,0,0
+opencode,1,1.9.0,2.0.0,0,0
+codex,1,1.9.0,2.0.0,0,0
+opencode,0,1.9.0,2.0.0,0,1
+opencode,0,1.9.0,1.8.0,1,1
+codex,0,1.9.0,1.8.0,1,1

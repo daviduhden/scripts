@@ -38,6 +38,11 @@ and bundled configuration names omit `.yaml`. Developer formatter
 configurations live under `${TESTS_FORMAT_DIR}/config` to avoid command-name
 collisions. Resolve compatibility symlinks before locating those files.
 
+For shell helpers, prepend `DESTDIR` and skip immutable attributes in staging.
+Manage shell and developer tool files through the per-family records. Leave
+unrecorded legacy files in place during removal. When interrupted, inspect
+the staged program and record before restoring any previous owner.
+
 `install-tests-format` manages a POSIX login snippet in
 `${DESTDIR}${TESTS_FORMAT_PROFILE_DIR}` (default profile directory
 `/etc/profile.d`). The snippet appends the final `TESTS_FORMAT_DIR` to
@@ -72,6 +77,14 @@ Debian and SecureBlue install the
 `xerj-clients` dispatcher and `xerj-config` helper alongside the updater.
 Debian client configuration runs under the invoking account. The protocol
 and configuration matrix is in [docs/update-xerj.md](docs/update-xerj.md).
+
+Keep `simplex-recovery` beside the SimpleX updater. Both delivery modes
+share Relay rehearsal and activation checks. Separate SMP/XFTP snapshot
+trees as `config` and `state`. Rehearse PostgreSQL as the ordinary database
+owner and compare the ordered SQLite migration names in both stores.
+Only allow explicit SimpleX source pins for build-only checks. Keep build
+evidence separate from installation records. Check a previously running
+Ianus unit for delayed failures before publishing its new revision.
 
 Use require_cmd for SimpleX and Ianus executables and the Debian package-status
 helper for libraries, headers, certificates and build metapackages.
@@ -207,6 +220,7 @@ make test
 make test-validate
 make test-manpages
 make test-regression
+make test-storage
 make check-permissions
 make check-agent-knowledge
 make fix-permissions
@@ -249,6 +263,12 @@ checks remain explicit skips.
 The Makefile validator evaluates make only with `--make-dry-run`; use that
 option on trusted input because even dry-run parsing can execute commands.
 Perl syntax checks likewise execute compile-time blocks in trusted sources.
+
+Run `make test-storage` separately in a disposable Linux workspace as an
+ordinary account with PostgreSQL tools and sqlite3 on PATH. The manual
+Linux job runs this integration check. Preserve both manual triggers and
+independent dispatches. Use the same service contract CSV on Linux and
+Windows and run the Windows service probe under 5.1 and 7.
 
 Windows validation must run on Windows:
 

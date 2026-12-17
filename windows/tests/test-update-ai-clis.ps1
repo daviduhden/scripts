@@ -175,6 +175,29 @@ function Remove-Item {
 
 try {
     $null = New-Item -ItemType Directory -Path $testRoot
+    & {
+        # Exercise fallback and inherited child permissions on every platform.
+        $profileBefore = $env:USERPROFILE
+        $env:USERPROFILE = $testRoot
+        $acceptProfile = $true
+        function Assert-CliPrivateDirectory {
+            param([string]$Path)
+            if ($acceptProfile -and $Path -eq $testRoot) { return }
+            throw 'Rejected test ACL'
+        }
+        try {
+            Assert-True ((Get-CliStageRoot) -eq $testRoot) 'Shared temp did not fall back to the profile'
+            $failed = $false
+            try { $null = New-CliDownloadDirectory } catch { $failed = $_.Exception.Message -eq 'Rejected test ACL' }
+            Assert-True $failed 'Shared staging child was accepted'
+            Assert-True (@(Get-ChildItem -LiteralPath $testRoot -Force).Count -eq 0) 'Rejected staging directory was retained'
+            $acceptProfile = $false
+            $failed = $false
+            try { $null = Get-CliStageRoot } catch { $failed = $_.Exception.Message -like '*profile is unavailable*' }
+            Assert-True $failed 'Shared temporary directory and profile were accepted'
+        }
+        finally { $env:USERPROFILE = $profileBefore }
+    }
     Assert-True ((ConvertFrom-VersionOutput @('informational banner', '1.2.3 (Claude Code)')) -eq '1.2.3') 'Multiline version parsing failed'
     Assert-True ((ConvertFrom-VersionOutput @('GitHub Copilot CLI 1.2.3.')) -eq '1.2.3') 'Copilot version with trailing punctuation was not parsed'
     Assert-True (-not (ConvertFrom-VersionOutput @('release 1.2.3.4', 'release 01.2.3'))) 'Invalid versions were parsed'

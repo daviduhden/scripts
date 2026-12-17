@@ -76,7 +76,9 @@ directory. After configuring the web server and that symlink, `--atomic`
 stages a sibling release, filters private files, sets ownership and modes,
 and replaces the document-root symlink atomically through base Perl
 `rename` (OpenBSD `mv` has no `-h` or `-T` option).
-Post-publication failure restores the previous link and attempts to restart
+The new link points to a sibling by relative name so it resolves inside
+httpd's default `/var/www` chroot. Configure the initial link the same way.
+Post-publication failure restores the exact previous link and attempts to restart
 the restored service. Previous releases are retained for operator-managed
 recovery and pruning. The same-filesystem parent directory must be controlled
 by the administrator. `--check-atomic` only checks the filesystem prerequisite;

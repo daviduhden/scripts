@@ -131,6 +131,12 @@ External copies from other package managers remain under their control. Launch a
 `2` for invalid selection or pin. Existing stable versions and prereleases
 with a higher version core are retained unless an explicit pin is provided.
 
+For OpenCode, Codex, Crush, Copilot, Claude and Bun downloads, the updater
+checks the temporary directory and its ancestors for unsafe ownership,
+write grants and reparse points. It falls back to the user profile only if
+that location passes the same checks. Each new staging directory is checked
+again before downloading.
+
 The Windows launcher also accepts legacy `-Target`, explicit `bun` selection,
 pins `-OpenCodeVersion`, `-CodexVersion`, and `-CrushVersion`, and `-Force`.
 Codex pins require a release with the canonical Windows package archive.
@@ -212,7 +218,11 @@ executing downloaded binaries, changing PATH, or updating a real daemon:
 
 ```powershell
 pwsh -NoProfile -File windows/tests/test-update-ai-clis.ps1
+powershell.exe -NoProfile -File windows/tests/test-opencode-service.ps1
 ```
+
+The second command checks the Windows PowerShell 5.1 fallback using the
+same selector and service cases as Linux in `tests/fixtures/ai-cli-contract.csv`.
 
 xerj verifies the archive's checksum, rejects duplicate executable entries and
 checks the staged executable's version before activation. It publishes binaries and

@@ -292,6 +292,83 @@ function Test-PrivateCliPath {
     return $true
 }
 
+function Assert-CliPrivateDirectory {
+    param([string]$Path)
+
+    if (-not [Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([Runtime.InteropServices.OSPlatform]::Windows)) { return }
+    if ($Path -notmatch '^[A-Za-z]:[\\/]' -or $Path.Substring(2).Contains(':')) {
+        throw 'Download staging requires an absolute local directory.'
+    }
+    $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+    try {
+        $trusted = @($identity.User.Value, 'S-1-5-18', 'S-1-5-32-544',
+            'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464')
+    }
+    finally { $identity.Dispose() }
+    $replace = [Security.AccessControl.FileSystemRights]::Delete -bor
+    [Security.AccessControl.FileSystemRights]::DeleteSubdirectoriesAndFiles -bor
+    [Security.AccessControl.FileSystemRights]::ChangePermissions -bor
+    [Security.AccessControl.FileSystemRights]::TakeOwnership
+    $rights = $replace -bor [Security.AccessControl.FileSystemRights]::Write
+    for ($ancestor = [IO.Path]::GetFullPath($Path); $ancestor; $ancestor = [IO.Path]::GetDirectoryName($ancestor)) {
+        $item = Get-Item -LiteralPath $ancestor -Force -ErrorAction Stop
+        if (-not $item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw "Refusing a non-directory or reparse path: $ancestor"
+        }
+        $acl = Get-Acl -LiteralPath $ancestor
+        if ($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -notin $trusted) {
+            throw "Refusing a directory with an untrusted owner: $ancestor"
+        }
+        $untrusted = @($acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) | Where-Object {
+                $_.AccessControlType -eq 'Allow' -and $_.IdentityReference.Value -notin ($trusted + 'S-1-3-0') -and
+                ($_.FileSystemRights -band $rights) -and -not ($_.PropagationFlags -band 'InheritOnly')
+            }).Count
+        if ($untrusted) { throw "Refusing a shared writable directory: $ancestor" }
+        $rights = $replace
+    }
+}
+
+function Get-CliStageRoot {
+    try {
+        $temporary = [IO.Path]::GetTempPath()
+        if (-not [IO.Directory]::Exists($temporary)) { throw 'Temporary directory unavailable.' }
+        Assert-CliPrivateDirectory $temporary
+        return $temporary
+    }
+    catch {
+        $userHome = if ($env:USERPROFILE) { $env:USERPROFILE } else { $HOME }
+        if (-not $userHome) { throw }
+        try {
+            Assert-CliPrivateDirectory $userHome
+        }
+        catch {
+            throw "Temporary staging is not trusted and the user profile is unavailable for private staging: $($_.Exception.Message)"
+        }
+        Write-Info 'The system temporary directory is not trusted; using private staging under the user profile.'
+        return $userHome
+    }
+}
+
+function New-CliDownloadDirectory {
+    [CmdletBinding(SupportsShouldProcess)]
+    param()
+    $root = Get-CliStageRoot
+    $path = Join-Path $root ('ai-cli-install-' + [guid]::NewGuid().ToString('N'))
+    if (-not $PSCmdlet.ShouldProcess($path, 'Create private download directory')) { throw 'Download staging cancelled.' }
+    $null = New-Item -ItemType Directory -Path $path
+    try {
+        # Inherit-only grants may apply to the child even if its parent is private.
+        Assert-CliPrivateDirectory $path
+    }
+    catch {
+        # No downloads yet. Never recurse through an untrusted child.
+        try { [IO.Directory]::Delete($path) }
+        catch { Write-Warning 'Unable to remove the rejected staging directory.' }
+        throw
+    }
+    return $path
+}
+
 function Add-CliPathValue {
     param([string]$PathValue, [string]$Directory, [switch]$Prepend)
 
@@ -934,8 +1011,7 @@ function Install-OpenCode {
             $versionExe = Join-Path $versionDir 'opencode.exe'
         }
         Assert-CliPackageDirectory $versionDir
-        $tempRoot = Join-Path ([IO.Path]::GetTempPath()) ("opencode-install-" + [Guid]::NewGuid().ToString('N'))
-        New-Item -ItemType Directory -Force -Path $tempRoot | Out-Null
+        $tempRoot = New-CliDownloadDirectory
         try {
             $zip = Join-Path $tempRoot $asset
             Write-Info "OpenCode: downloading $version ($platform)"
@@ -1104,8 +1180,7 @@ function Install-Crush {
             $versionExe = Join-Path $versionDir 'crush.exe'
         }
         Assert-CliPackageDirectory $versionDir
-        $tempRoot = Join-Path ([IO.Path]::GetTempPath()) ("crush-install-" + [Guid]::NewGuid().ToString('N'))
-        New-Item -ItemType Directory -Force -Path $tempRoot | Out-Null
+        $tempRoot = New-CliDownloadDirectory
         try {
             $zip = Join-Path $tempRoot $asset
             Write-Info "Crush: downloading $version ($target)"
@@ -1367,10 +1442,9 @@ function Install-Codex {
     if ($Force -or -not (Test-CliPackageProof $versionDir 'codex' $Version $digest) -or
         -not (Test-CodexPackage $versionDir $Version $target)) {
         $id = [guid]::NewGuid().ToString('N')
-        $tempRoot = Join-Path ([IO.Path]::GetTempPath()) "codex-install-$id"
         $stage = Join-Path $script:CodexVersions ".staging-$id"
         Assert-CliPackageDirectory $stage
-        $null = New-Item -ItemType Directory -Path $tempRoot
+        $tempRoot = New-CliDownloadDirectory
         try {
             $archive = Join-Path $tempRoot $name
             Write-Info "Codex: downloading $Version ($target)"
@@ -1430,6 +1504,14 @@ function Invoke-CodexDaemonUpdate {
     Write-Info "Codex daemon: verified installed version $Version"
 }
 
+# Windows PowerShell 5.1 lacks Path.IsPathFullyQualified. Reject paths
+# relative to the current drive, including drive-relative forms like C:dir.
+function Test-OpenCodeStatePath {
+    param([string]$Path)
+    if ([IO.Path]::DirectorySeparatorChar -eq '/') { return $Path.StartsWith('/') }
+    return $Path -match '^(?:[A-Za-z]:[\\/]|[\\/]{2}[^\\/?.]+[^\\/]*[\\/][^\\/]+)'
+}
+
 function Sync-OpenCodeService {
     param([string]$Executable, [string]$Version)
     for ($attempt = 1; $attempt -le 2; $attempt++) {
@@ -1443,7 +1525,7 @@ function Sync-OpenCodeService {
         $paths = & $Executable debug paths
         if ($LASTEXITCODE -ne 0) { throw 'Could not locate OpenCode service registration.' }
         $directory = @(@($paths) -cmatch '^state\s+' -replace '^state\s+', '')
-        if ($directory.Count -ne 1 -or -not [IO.Path]::IsPathFullyQualified($directory[0])) { throw 'Invalid OpenCode state path.' }
+        if ($directory.Count -ne 1 -or -not (Test-OpenCodeStatePath $directory[0])) { throw 'Invalid OpenCode state path.' }
         $registration = Get-Content -LiteralPath (Join-Path $directory[0] 'service.json') -Raw | ConvertFrom-Json
         if ($registration.url -cne $endpoint) { throw 'OpenCode service registration changed during version check.' }
         $running = $registration.version
@@ -1474,8 +1556,7 @@ function Install-CopilotCli {
         throw 'Expected one official Copilot CLI release archive with a SHA-256 digest.'
     }
 
-    $tempRoot = Join-Path ([IO.Path]::GetTempPath()) ('copilot-install-' + [guid]::NewGuid().ToString('N'))
-    $null = New-Item -ItemType Directory -Path $tempRoot
+    $tempRoot = New-CliDownloadDirectory
     try {
         $zip = Join-Path $tempRoot $assetName
         Invoke-Download -Uri $url -OutFile $zip
@@ -1533,8 +1614,7 @@ function Install-ClaudeCode {
         throw 'Unexpected Claude Code release manifest.'
     }
 
-    $tempRoot = Join-Path ([IO.Path]::GetTempPath()) ('claude-install-' + [guid]::NewGuid().ToString('N'))
-    $null = New-Item -ItemType Directory -Path $tempRoot
+    $tempRoot = New-CliDownloadDirectory
     try {
         $staged = Join-Path $tempRoot 'claude.exe'
         Invoke-Download -Uri "$base/$platform/claude.exe" -OutFile $staged
@@ -1866,8 +1946,7 @@ function Install-Bun {
             $versionExe = Join-Path $versionDir 'bun.exe'
         }
         Assert-CliPackageDirectory $versionDir
-        $tempRoot = Join-Path ([IO.Path]::GetTempPath()) ("bun-install-" + [Guid]::NewGuid().ToString('N'))
-        New-Item -ItemType Directory -Force -Path $tempRoot | Out-Null
+        $tempRoot = New-CliDownloadDirectory
         try {
             $zip = Join-Path $tempRoot $asset
             Write-Info "Bun: downloading $version ($platform)"

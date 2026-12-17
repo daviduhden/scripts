@@ -46,3 +46,43 @@ prepare_haskell_toolchain() {
 	compiler=$(realpath -e -- "$ghc")
 	export PATH="${compiler%/*}:$PATH"
 }
+
+# Preserve the solver output alongside each candidate. Only the build user
+# writes here. Installed revision checks never trust this mutable metadata.
+record_haskell_build() (
+	local name=$1 revision=$2 backend=$3 project=$4 plan=$5 binary=$6
+	local temp index group
+	shift 6
+	umask 077
+	temp=$(mktemp -d "$STATE_DIRECTORY/.evidence.XXXXXXXX")
+	trap 'rm -rf -- "$temp"' EXIT
+	cp -- "$plan" "$temp/plan.json"
+	cp -- "$project" "$temp/project"
+	if [[ -f $project.local ]]; then cp -- "$project.local" "$temp/project.local"; fi
+	if [[ -f $project.freeze ]]; then cp -- "$project.freeze" "$temp/project.freeze"; fi
+	index=$CABAL_DIR/packages/hackage.haskell.org/01-index
+	{
+		printf 'revision=%s\nbackend=%s\narchitecture=%s\n' "$revision" "$backend" "$(uname -m)"
+		printf 'ghc=%s\ncabal=%s\nelapsed_seconds=%s\n' "$("$ghc" --numeric-version)" "$("$cabal" --numeric-version)" "$SECONDS"
+		group=$(sed -n 's|^0::/|/sys/fs/cgroup/|p' /proc/self/cgroup)
+		if [[ -n $group && -r $group/memory.peak && $group == *.service ]]; then
+			printf 'unit_memory_peak_bytes=%s\n' "$(<"$group/memory.peak")"
+		fi
+		printf '%s\n' "$@"
+		printf 'binary_sha256='
+		sha256sum <"$binary" | cut -d ' ' -f1
+		if [[ -s $index.timestamp ]]; then
+			printf 'index_timestamp=%s\n' "$(<"$index.timestamp")"
+		elif [[ -s $index.tar ]]; then
+			printf 'index_sha256='
+			sha256sum <"$index.tar" | cut -d ' ' -f1
+		else
+			printf 'index=unavailable\n'
+		fi
+		(cd "$temp" && sha256sum plan.json project*)
+	} >"$temp/manifest"
+	local bundle
+	bundle=$(mktemp -d "$STATE_DIRECTORY/$name.build.XXXXXXXX")
+	mv -T "$temp" "$bundle"
+	printf 'Build evidence: %s\n' "$bundle" >&2
+)

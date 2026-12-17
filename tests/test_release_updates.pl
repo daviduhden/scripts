@@ -43,6 +43,7 @@ sub run_shell {
         TEST_ROOT      => $root,
         FIXTURE_PERL   => find_command('perl') // 'perl',
         FIXTURE_HELPER => "$ROOT/scripts/release-verify.pl",
+        RECOVERY       => "$ROOT/debian/simplex-recovery.bash",
         %extra,
     );
     return run_command(
@@ -714,18 +715,70 @@ BASH
     }
 };
 
+subtest 'Cold snapshots keep matching configuration and state names' => sub {
+    my $root   = new_tempdir('simplex-cold-');
+    my $result = run_shell(
+        $root, 'debian/update-simplex-servers.bash', <<'BASH'
+source "$RECOVERY"
+cd "$TEST_ROOT"
+mkdir -p etc/simplex var/simplex recovery
+echo settings >etc/simplex/common
+echo data >var/simplex/common
+snapshot_simplexmq etc/simplex var/simplex recovery
+cmp etc/simplex/common recovery/config/common
+cmp var/simplex/common recovery/state/common
+if snapshot_simplexmq etc/simplex missing recovery 2>/dev/null; then exit 1; fi
+BASH
+    );
+    is( $result->{returncode}, 0, 'separate copies and failure handling' )
+      or diag $result->{stderr};
+};
+
+subtest 'SimpleXMQ keeps the failed candidate stopped after a restart' => sub {
+    my $root   = new_tempdir('simplex-restart-');
+    my $result = run_shell(
+        $root, 'debian/update-simplex-servers.bash', <<'BASH'
+source "$RECOVERY"
+cd "$TEST_ROOT"
+mkdir -p etc/simplex var/simplex recovery
+echo previous >binary
+echo candidate >pending
+PENDING=pending
+df() { echo 999999999; }
+mktemp() { echo "$TEST_ROOT/recovery"; }
+sleep() { :; }
+systemctl() {
+    case "$1" in
+        is-active) return 0 ;;
+        show) if [[ $* == *Result* ]]; then echo success; else echo 1; fi ;;
+        *) echo "$1" >>trace ;;
+    esac
+}
+replace_simplexmq binary etc/simplex var/simplex smp.service
+BASH
+    );
+    isnt( $result->{returncode}, 0, 'unexpected restart aborts activation' );
+    is( slurp("$root/trace"), "stop\nstart\nstop\n",   'no blind rollback' );
+    is( slurp("$root/recovery/binary"), "previous\n",  'backup retained' );
+    is( slurp("$root/binary"),          "candidate\n", 'candidate retained' );
+};
+
 subtest 'Chat Relay PostgreSQL unit and rehearsal use separate databases' =>
   sub {
     my $root   = new_tempdir('relay-postgres-');
     my $result = run_shell(
         $root, 'debian/update-simplex-servers.bash', <<'BASH'
+source "$RECOVERY"
 write_unit chat-relay relay simplex-chat-relay
 POSTGRES=1
 write_unit chat-relay relay simplex-chat-relay
 runuser() {
     printf '%s\n' "$*" >>"$TEST_ROOT/trace"
     if [[ $4 == pg_dump ]]; then printf 'fixture dump\n'; fi
+    if [[ $4 == psql ]]; then cat >>"$TEST_ROOT/trace"; echo 2; fi
 }
+chown() { :; }
+chmod() { :; }
 install() { :; }
 systemd-run() { printf '%s\n' "$*" >>"$TEST_ROOT/trace"; }
 rehearse_relay_postgres candidate "$TEST_ROOT" "$TEST_ROOT" /fixture/bin
@@ -744,6 +797,18 @@ qr{--database=postgresql://relay@/simplex_relay\?host=/var/run/postgresql --sche
         'PostgreSQL unit uses the dedicated database and both schemas'
     );
     my $trace = slurp("$root/trace");
+    like(
+        $trace,
+        qr/-u postgres .*CREATE ROLE relay LOGIN NOSUPERUSER/,
+        'administrator creates an ordinary client'
+    );
+    like(
+        $trace,
+        qr/-u relay -- pg_restore .*--no-owner/,
+        'ordinary role restores its own schemas'
+    );
+    is( scalar( () = $trace =~ /NOT rolsuper/g ),
+        2, 'schema ownership checked before and after the migration' );
     like(
         $trace,
 qr{pg_dump .*host=/var/run/postgresql --schema=relay_chat_schema --schema=relay_agent_schema},
@@ -820,6 +885,45 @@ BASH
     write_file("$root/links.sqlite3.established");
     $result = run_shell( $root, $script, "$check postgresql" );
     isnt( $result->{returncode}, 0, 'refuses legacy link archive marker' );
+};
+
+subtest 'Ianus must stay active without an automatic restart' => sub {
+    my $root = new_tempdir('ianus-health-');
+    for my $mode (qw(stable restart crash)) {
+        my $result = run_shell( $root, 'debian/update-ianus.bash',
+            <<'BASH', MODE => $mode );
+sleep() { :; }
+systemctl() {
+    if [[ $1 == is-active ]]; then
+        [[ $MODE != crash || $attempt -lt 3 ]]
+    elif [[ $MODE == restart ]]; then echo 1; else echo 0; fi
+}
+verify_ianus_activation
+BASH
+        is( $result->{returncode}, $mode eq 'stable' ? 0 : 1, "Ianus $mode" );
+    }
+};
+
+subtest 'build evidence binds candidate to solver and index' => sub {
+    my $root = new_tempdir('build-evidence-');
+    my $r    = run_shell( $root, 'debian/update-ianus.bash',
+        <<'BASH', HELPER => "$ROOT/debian/ghcup-build.bash" );
+source "$HELPER"
+cd "$TEST_ROOT"
+STATE_DIRECTORY=$PWD CABAL_DIR=$PWD ghc=/bin/echo cabal=/bin/echo
+mkdir -p packages/hackage.haskell.org
+echo fixture >packages/hackage.haskell.org/01-index.timestamp
+echo project >cabal.project
+echo plan >plan
+echo binary >candidate
+record_haskell_build test revision sqlite cabal.project plan candidate
+cd test.build.*
+grep -qx index_timestamp=fixture manifest
+grep -qx revision=revision manifest
+grep -E '^[0-9a-f]{64}  ' manifest | sha256sum --check
+BASH
+    is( $r->{returncode}, 0, 'manifest captures build evidence' )
+      or diag $r->{stderr};
 };
 
 done_testing();

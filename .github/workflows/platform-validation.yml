@@ -8,6 +8,7 @@ on:
 permissions:
   contents: read
 
+# Preserve independent manual dispatches, including runs on the same ref.
 concurrency:
   group: platform-validation-${{ github.run_id }}
   cancel-in-progress: true
@@ -41,9 +42,23 @@ jobs:
           export TMPDIR="$RUNNER_TEMP/validation"
           mkdir -p "$TMPDIR"
           make test VALIDATION_FLAGS='--check --strict'
+      - name: Check migrations in disposable SQLite and PostgreSQL databases
+        run: |
+          pg_bin=$(find /usr/lib/postgresql -name initdb -type f | sort -V | tail -1)
+          test -x "$pg_bin"
+          PATH="${pg_bin%/*}:$PATH" TMPDIR="$RUNNER_TEMP" make test-storage
       - name: Measure bounded release extraction
         if: ${{ !cancelled() }}
         run: '"$(brew --prefix gnu-time)/bin/time" -v perl tests/profile_release_verify.pl'
+      - name: Measure normalizer memory on synthetic text
+        run: |
+          sample=$(mktemp -d "$RUNNER_TEMP/normalize.XXXXXXXX")
+          for mib in 1 8; do
+            echo "Input size in MiB $mib"
+            head -c "$((mib * 1048576))" /dev/zero | tr '\000' 'a' > "$sample/sample.txt"
+            "$(brew --prefix gnu-time)/bin/time" -v perl perl/normalize-files.pl \
+              --dry-run --no-git --max-bytes 16777216 "$sample"
+          done
       - name: Show validator logs, including skipped checks
         # Validators print their log paths to the test step and retain the
         # details under TMPDIR for this step to surface even on failure.
@@ -155,6 +170,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & pwsh -NoProfile -File windows/tests/test-update-xerj.ps1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & pwsh -NoProfile -File windows/tests/test-opencode-service.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & pwsh -NoProfile -File windows/tests/test-update-ai-clis.ps1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & pwsh -NoProfile -File windows/tests/test-path-safety.ps1
@@ -178,7 +195,8 @@ jobs:
             & powershell.exe -NoProfile -File "windows/$script.ps1" invalid-agent
             if ($LASTEXITCODE -ne 2) { throw "Unexpected usage exit status for $script" }
           }
-          exit 0
+          & powershell.exe -NoProfile -File windows/tests/test-opencode-service.ps1
+          exit $LASTEXITCODE
       - name: Run portable Perl syntax and regressions
         shell: pwsh
         run: |

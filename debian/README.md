@@ -40,6 +40,7 @@ users.
 | [update-msedit.bash](update-msedit.bash) | Installs or updates Microsoft Edit from precompiled GitHub release binaries. |
 | [update-openrsync.bash](update-openrsync.bash) | Builds and installs openrsync, installing build dependencies through APT. |
 | [update-signify.bash](update-signify.bash) | Builds and installs the portable OpenBSD signify utility. |
+| [simplex-recovery.bash](simplex-recovery.bash) | Private snapshot, migration and activation helpers installed beside the updater. |
 | [update-simplex-servers.bash](update-simplex-servers.bash) | Installs or updates SimpleX SMP, XFTP, chat relays and Coturn for WebRTC on Debian 13+ amd64 and arm64. |
 | [update-xd-torrent.bash](update-xd-torrent.bash) | Builds XD as an unprivileged account and installs the system unit defined by this repository. The service runs as `xd`. `--skip-service-and-user-setup` skips service setup. |
 | [update-xerj.bash](update-xerj.bash) | Installs verified upstream xerj assets through APT on Debian 13 or later. |
@@ -131,7 +132,12 @@ The integration suite is compiled and requires a private lab to run.
 Before upgrading, back up the stopped service's full state, including both
 identity databases, link registry and markers, plus configuration and keys.
 Installation preserves existing configuration and restarts only an active
-service. Remote administration defaults to disabled. A restart clears all
+service. Before recording an active installation the updater checks
+for five seconds of uninterrupted activity with zero automatic restarts.
+If activation fails, check `journalctl -u ianus.service` and storage compatibility
+before restoring. The deployment script is executed as root from the selected
+Ianus checkout. Review that revision and use `--commit` to select it.
+Remote administration defaults to disabled. A restart clears all
 operator grants.
 
 On first install, set the SMP and XFTP URIs in `/etc/ianus/ianus.toml`,
@@ -230,6 +236,10 @@ units, drop-ins, configuration ownership, identities and payloads, and skips
 binaries that match the release digest. Review the selected release's storage
 changes before updating. SMP journal installations need a separate migration
 before SimpleXMQ 7.1 or later. Use the matching backend for every update.
+If setup would change an existing binary, update without setup first and
+then repeat setup at the same release. The cold snapshot contains
+`binary`, `config/` and `state/`. Older snapshots used a single basename.
+Inspect them manually before attempting recovery.
 
 On VPS3, run `update-simplex-servers all --check` as the administrative user
 to compare the installed binaries with the selected release digests. Check mode
@@ -307,6 +317,21 @@ It requires 10 GiB of free space and keeps the Cabal cache under
 `/var/lib/simplexmq-build`. Updates retain recovery snapshots under
 `/root/simplex-*`. Review their size periodically.
 
+To repeat a candidate build, pass `--mq-commit FULL_SHA` or
+`--relay-commit FULL_SHA` with `--build-master --build-only` for the
+corresponding targets. Each unpinned project follows its own master.
+Explicit revisions cannot be activated with these options.
+
+Ianus, MQ and Relay leave a separate `*.build.*` directory in their private
+build state for each built candidate. The manifest records the revision,
+architecture, tool versions, backend, binary hash, elapsed seconds, and
+Hackage index timestamp or checksum when available. On hosts exposing
+the build service's cgroup v2 memory peak the manifest includes that
+measurement as well. Retain the accompanying
+Cabal plan and project files with it. These records help compare builds.
+Dependency availability, index changes and native libraries can still affect
+reproduction. Review disk usage and archive old records manually.
+
 For unattended updates, install the script in a root-owned location and run it
 from the root crontab. This example sends output and errors to the journal.
 
@@ -352,6 +377,12 @@ sudo systemctl enable --now simplex-relay.service
 sudo journalctl -u simplex-relay.service
 ```
 
+Both release and master upgrades of initialized SQLite Relays rehearse
+the migration on a cold copy and compare the ordered migration names
+and integrity of both stores. Keep `simplex-recovery` and
+`simplex-relay-check` beside the installed updater. Candidate activation
+failures leave the service stopped for compatibility review.
+
 The journal shows the relay address. Back up the relay databases while the
 service is stopped before upgrading across database migrations.
 For optional channel previews, follow the Caddy setup in the official guide,
@@ -376,7 +407,11 @@ database and schema arguments when customizing the service.
 Updates require a running Relay and the local PostgreSQL server tools matching
 the database major version. The updater stops the Relay, saves its local
 state and both database schemas, then restores the dump and rehearses the
-migration in a separate socket-only cluster. A failure during rehearsal
+migration in a separate socket-only cluster. The local `postgres` account
+administers the cluster and an ordinary `relay` login owns the test
+database. Both schemas must contain tables and belong to that login
+before and after migration. The rehearsal excludes external ACLs and
+objects outside these schemas. A failure during rehearsal
 restarts the previous Relay. A failed activation leaves the service stopped
 for recovery review. An existing SQLite deployment requires a separate data
 migration before switching backends.
@@ -473,6 +508,11 @@ is now a sibling `.<docroot>.sync.lock`, outside the document root. It never
 steals locks based solely on PID; after SIGKILL, verify that no deployment is
 running before removing a stale lock. INT and TERM exit with 130 and 143 and
 release only the owning run's lock.
+
+For Apache and nginx, publication restarts the server once. A Certbot
+deploy hook marks successful renewals for one additional restart even
+when another renewal fails. Renewal errors produce a warning. A restart
+failure aborts publication. Review existing Certbot hooks for overlap.
 
 `--check-atomic` checks whether the configured document root is an existing
 symlink to a directory. Administrators can configure that symlink and verify

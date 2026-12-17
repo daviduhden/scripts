@@ -82,7 +82,7 @@ terminal-dependent settings independent of Homebrew availability.
    `--files all --commands all`. Describe the vendor's specific controls.
    Replace existing command files or links at install time. Verify wrapper link
    ownership before removal and profile ownership before replacement or removal. Keep staged links valid after relocation.
-   The Debian, OpenBSD, SecureBlue, and Perl installers track exact installed
+   The Debian, OpenBSD, SecureBlue, Perl, Shell and developer installers track installed
    file contents in `.scripts-install` under each destination. Keep preflight
    checks ahead of publication. Acquire the bin lock before the SecureBlue
    unit lock. Transfer a same-name command’s record under the bin lock so the previous platform cannot uninstall it. Restore the prior file and ownership if publication fails.
@@ -320,7 +320,11 @@ as a systemd credential so it is readable with ProtectHome enabled. Keep
 GHCup, its tools and the Cabal store in the unit's own state. Verify the
 GHCup binary against official checksums and verify pinned metadata includes
 both requested versions before changing the pins.
-Keep the GHC and Cabal pins equal for Ianus and SimpleXMQ master.
+Keep GHC and Cabal pins equal for Ianus, SimpleXMQ and Chat Relay.
+Use the private build state for candidate manifests and Cabal plans.
+Explicit MQ and Relay commits are for build-only reproduction. Test
+both source and installed recovery helper lookup after changes.
+Check Ianus activation before recording the installed revision.
 For Ianus, compare the revision, binary checksum, backend and pinned tool
 versions, then verify the freshly prepared
 `vendor/current/sources.lock` against its snapshot name and installed record.

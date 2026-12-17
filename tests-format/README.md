@@ -101,3 +101,13 @@ Supporting files:
 
 PowerShell formatting and its tests are documented separately in
 [../windows/test-format](../windows/test-format/README.md).
+
+## Storage integration
+
+Use `make test-storage` in a disposable Linux workspace as an ordinary
+user. Provide Bash, Python 3, sqlite3, and one matching set of PostgreSQL
+server and client tools on PATH. The test uses synthetic databases, private
+Unix sockets and an isolated cluster. It reports elapsed time and dump
+size. Use `bash tests/test_storage.bash --sqlite-only` or
+`bash tests/test_storage.bash --postgres-only` for an individual engine.
+The manual Linux job runs both separately from the portable suite.

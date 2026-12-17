@@ -604,6 +604,7 @@ sync_with_github_zip() {
 # warnings, permission and restart errors are fatal. certbot failures
 # are ignored and do not fail the sync.
 post_update_steps() {
+	local plugin
 	cd "$WWW_DIR" || return 1
 
 	log "Setting ownership to $OWNER_USER:$OWNER_GROUP..."
@@ -626,17 +627,17 @@ post_update_steps() {
 	if command -v certbot >/dev/null 2>&1; then
 		log "Running certbot..."
 		case "$SERVICE_NAME" in
-		nginx)
-			if certbot --nginx renew \
-				--non-interactive \
+		nginx | apache2 | apache)
+			plugin=${SERVICE_NAME%2}
+			# A no-op renewal also exits zero. One hook marker covers all
+			# renewed lineages, even if a different lineage later fails.
+			[[ $LOCKDIR == /* && $LOCKDIR != *"'"* ]] || return 1
+			if ! certbot "--$plugin" renew \
+				--non-interactive --deploy-hook "touch '$LOCKDIR/renewed'" \
 				>/dev/null 2>&1; then
-				restart_web_service || return 1
+				warn 'Certificate renewal failed. Check the Certbot log.'
 			fi
-			;;
-		apache2 | apache)
-			if certbot --apache renew \
-				--non-interactive \
-				>/dev/null 2>&1; then
+			if [[ -f $LOCKDIR/renewed ]]; then
 				restart_web_service || return 1
 			fi
 			;;
@@ -666,7 +667,7 @@ cleanup_lock() {
 	finish_git_stage || warn 'Could not remove temporary Git staging directory'
 	if [ "${LOCK_OWNED:-0}" -eq 1 ] && [ ! -L "$LOCKDIR" ] &&
 		[ "$(cat "$LOCKDIR/pid" 2>/dev/null)" = "$$" ]; then
-		rm -f "$LOCKDIR/pid"
+		rm -f "$LOCKDIR/renewed" "$LOCKDIR/pid"
 		rmdir "$LOCKDIR" 2>/dev/null || true
 		LOCK_OWNED=0
 	fi

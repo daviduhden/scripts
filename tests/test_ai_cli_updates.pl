@@ -118,29 +118,31 @@ subtest 'install, preview replacement, and repeated selective updates' => sub {
     );
 };
 
-subtest 'daemon drift is checked before updating' => sub {
-    for my $agent (qw(codex opencode)) {
+subtest 'shared agent selector and service contract' => sub {
+    my @cases = split /\n/, slurp("$Bin/fixtures/ai-cli-contract.csv");
+    shift @cases;
+    for my $case (@cases) {
+        my ( $names, $check, $running, $after, $exit, $changes ) =
+          split /,/, $case;
         my $root = sandbox();
-        executable( "$root/bin", $agent, '2.0.0' );
-        my $env = { FIXTURE_DAEMON_VERSION => '1.9.0' };
-        my $run = run_updater( $root, $env, '--check', $agent );
-        is( $run->{returncode}, 0, "$agent check succeeds" );
-        like( $run->{stdout}, qr/running 1\.9\.0/, 'reports live version' );
-        unlike(
-            slurp("$root/events"),
-            qr/daemon update|service restart/,
-            'check leaves the daemon alone'
-        );
-        $run = run_updater( $root, $env, $agent );
-        is( $run->{returncode}, 0, "$agent synchronization succeeds" );
-        like(
-            slurp("$root/events"),
-            qr/daemon update|service restart/,
-            'repairs drift even with a current CLI'
-        );
-        $env->{FIXTURE_AFTER_VERSION} = '1.8.0';
-        $run = run_updater( $root, $env, $agent );
-        is( $run->{returncode}, 1, 'rejects incorrect version after repair' );
+        executable( "$root/bin", $_, '2.0.0' ) for qw(codex opencode);
+        my $env = {
+            FIXTURE_DAEMON_VERSION => $running eq 'stopped' ? '' : $running,
+            FIXTURE_AFTER_VERSION  => $after,
+        };
+        my @args = split / /, $names;
+        unshift @args, '--check' if $check;
+        my $run = run_updater( $root, $env, @args );
+        is( $run->{returncode}, $exit, "exit status for $case" )
+          or diag $run->{stdout} . $run->{stderr};
+        my @updates =
+          slurp("$root/events") =~ /^(?:daemon update|service restart)$/mg;
+        is( scalar @updates, $changes, "service changes for $case" );
+
+        if ( $check && !$exit ) {
+            like( $run->{stdout}, qr/running \Q$running\E/, 'live version' );
+            unlike( slurp("$root/events"), qr/^install /m, 'no installs' );
+        }
     }
 };
 

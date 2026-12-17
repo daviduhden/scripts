@@ -396,6 +396,7 @@ subtest 'Windows-1252 is reported ambiguous, not converted' => sub {
     my ( $rc, $out ) = run_capture( '--apply', '--encoding', $tmp );
     is( $rc, 2, 'exit 2: ambiguity needs a decision' );
     like( $out, qr/AMBIGUOUS/, 'reported ambiguous' );
+    unlike( $out, qr/No changes required/, 'intervention still required' );
     is( slurp_raw($path), $data, 'bytes strictly unchanged' );
     done_testing();
 };
@@ -573,6 +574,29 @@ subtest 'usage errors exit 3' => sub {
 };
 
 # ------------------------------------ regression: repository safety fixes
+
+subtest 'dry-run Git status disables optional index writes' => sub {
+    plan skip_all => 'requires a POSIX shell fixture' if $WINDOWS;
+    my $tmp = newtmp();
+    my $bin = newtmp();
+    my $git = File::Spec->catfile( $bin, 'git' );
+    write_raw( $git, <<'SH' );
+#!/bin/sh
+[ "$GIT_OPTIONAL_LOCKS" = 0 ] || exit 1
+echo ' M changed.txt'
+SH
+    chmod 0755, $git or die "cannot chmod $git: $!";
+    local $ENV{PATH}               = "$bin:$ENV{PATH}";
+    local $ENV{GIT_OPTIONAL_LOCKS} = 1;
+    make_path( File::Spec->catdir( $tmp, '.git' ) );
+    my $path = File::Spec->catfile( $tmp, 'changed.txt' );
+    write_raw( $path, "text\r\n" );
+    my ( $rc, $out ) = run_capture( '--dry-run', '--line-endings', $tmp );
+    like( $out, qr/modified paths are still eligible/, 'accurate warning' );
+    is( $rc,              1,          'modified path included in preview' );
+    is( slurp_raw($path), "text\r\n", 'file unchanged' );
+    done_testing();
+};
 
 subtest '.git is excluded even when it is a file' => sub {
     my $tmp  = newtmp();

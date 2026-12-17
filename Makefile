@@ -48,6 +48,7 @@ DEBIAN_SCRIPTS = \
 	debian/update-ianus.bash \
 	debian/ghcup-build.bash \
 	debian/update-simplex-servers.bash \
+	debian/simplex-recovery.bash \
 	debian/simplex-relay-check.py \
 	debian/update-xd-torrent.bash \
 	debian/update-xerj.bash \
@@ -139,19 +140,17 @@ install-secureblue:
 install-shell: install-shell-bash
 	@INFO='${INFO}' $(MANAGE) install-shell
 
+# Keep unlock, copy and relock in one process, including for parallel make.
+SHELL_INSTALL_ENV = INFO='${INFO}' DESTDIR='${DESTDIR}' SECUREBLUE_USER='${SECUREBLUE_USER}' \
+	BASH_CONF_DST_DIR='${BASH_CONF_DST_DIR}' BASH_CONF_FILES='${BASH_CONF_FILES}'
+
 install-shell-bash: install-shell-bash-copy
-	@INFO='${INFO}' SECUREBLUE_USER='${SECUREBLUE_USER}' \
-		$(MANAGE) install-shell-bash
 
 install-shell-bash-unlock:
-	@INFO='${INFO}' BASH_CONF_DST_DIR='${BASH_CONF_DST_DIR}' \
-		$(MANAGE) install-shell-bash-unlock
+	@${SHELL_INSTALL_ENV} $(MANAGE) install-shell-bash-unlock
 
-# Keep unlock, copy and lock in a dependency chain for parallel make.
-install-shell-bash-copy: install-shell-bash-unlock
-	@INFO='${INFO}' BASH_CONF_DST_DIR='${BASH_CONF_DST_DIR}' \
-		BASH_CONF_FILES='${BASH_CONF_FILES}' \
-		$(MANAGE) install-shell-bash-copy
+install-shell-bash-copy:
+	@${SHELL_INSTALL_ENV} $(MANAGE) install-shell-bash-copy
 
 install-shell-openbsd:
 	@INFO='${INFO}' $(MANAGE) install-shell-openbsd
@@ -188,9 +187,7 @@ uninstall-tests-format:
 	@${TESTS_FORMAT_ENV} $(MANAGE) uninstall-tests-format
 
 uninstall-shell:
-	@INFO='${INFO}' BASH_CONF_DST_DIR='${BASH_CONF_DST_DIR}' \
-		BASH_CONF_FILES='${BASH_CONF_FILES}' \
-		$(MANAGE) uninstall-shell
+	@${SHELL_INSTALL_ENV} $(MANAGE) uninstall-shell
 
 # Invoke the suites from this recipe so they start only after validation
 # succeeds, including when the caller uses parallel make.
@@ -226,6 +223,10 @@ test-regression: test-tooling test-delivery
 	@echo "Running ssh-menu regression test..." && perl tests-format/test-ssh-menu.pl
 	@echo "Running normalize-files regression test..." && perl tests-format/test-normalize-files.pl
 	@echo "Running website sync filter tests..." && prove -Itests tests/test_sync_website_filters.pl
+
+.PHONY: test-storage
+test-storage:
+	@bash tests/test_storage.bash
 
 test-delivery:
 	@prove -Itests tests/test_delivery_transactions.pl tests/test_release_updates.pl tests/test_ai_cli_updates.pl

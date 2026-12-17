@@ -296,7 +296,7 @@ replace_public_link() {
 	typeset target="$1" parent linkdir
 	parent="${WWW_DIR%/*}"
 	linkdir=$(mktemp -d "$parent/.site-link.XXXXXX") || return 1
-	if ! ln -s "$target" "$linkdir/current"; then
+	if ! ln -s -- "$target" "$linkdir/current"; then
 		rmdir "$linkdir"
 		return 1
 	fi
@@ -324,7 +324,7 @@ rollback_publication() {
 }
 
 stage_from_source() {
-	typeset srcdir="$1" destination status
+	typeset srcdir="$1" destination status previous
 	if [ "${ATOMIC_DEPLOY:-0}" -eq 0 ]; then
 		copy_from_source "$srcdir"
 		return $?
@@ -348,12 +348,15 @@ stage_from_source() {
 		ATOMIC_RELEASE=""
 		return 1
 	fi
-	ATOMIC_PREVIOUS=$(cd "$WWW_DIR" && pwd -P) || {
+	# Preserve even trailing newlines in the original link for rollback.
+	previous=$(readlink -n "$WWW_DIR" && print -r -- .) || {
 		rm -rf -- "$ATOMIC_RELEASE"
 		ATOMIC_RELEASE=""
 		return 1
 	}
-	if ! replace_public_link "$ATOMIC_RELEASE"; then
+	# A sibling link resolves both outside and inside httpd's chroot.
+	ATOMIC_PREVIOUS=${previous%.}
+	if ! replace_public_link "${ATOMIC_RELEASE##*/}"; then
 		rm -rf -- "$ATOMIC_RELEASE"
 		ATOMIC_RELEASE=""
 		return 1

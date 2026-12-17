@@ -21,7 +21,11 @@
 - Remove embedded Python from shell scripts in favour of native tools and
   standalone Perl helpers.
 - Migrate the agent-knowledge validator, Arti helper, and all Python test
-  suites to Perl; remove Ruff/Python setup from CI and the Python validator.
+  suites to Perl. Retain Ruff in CI for the standalone Relay SQLite checker.
+- Separate SimpleX recovery trees and rehearse upgrades of existing Relays.
+  Verify Ianus restarts before recording the installation.
+- Track shell and developer installations, honor staged shell destinations
+  and preserve modified files during removal.
 - Make the permission gate ignore Git-ignored artifacts and fix tracked modes.
 - Give every source script a filename extension and strip it only on install;
   move inline interpreter logic into focused helper programs.

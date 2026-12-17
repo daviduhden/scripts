@@ -2086,6 +2086,9 @@ sub git_capture {
     my (@args) = @_;
     my $git = find_in_path('git');
     return ( undef, 'git not found' ) unless $git;
+
+    # Status can otherwise refresh the index even during a dry run.
+    local $ENV{GIT_OPTIONAL_LOCKS} = 0;
     my $pid = open( my $fh, '-|', $git, @args );
     return ( undef, 'cannot run git' ) unless defined $pid;
     local $/ = undef;
@@ -2114,8 +2117,7 @@ sub git_report_before {
     }
     if ( length $out ) {
         $R->{warnings}++;
-        emit('GIT: repository has pre-existing changes; they are left untouched'
-        );
+        emit('GIT: modified paths are still eligible for normalization');
         for my $line ( split /\n/, safe_decode($out) ) {
             emit( '  ' . $line ) if length $line;
         }
@@ -2303,7 +2305,7 @@ sub run {
           ( $cfg->{want}{encoding}     ? ( $R->{converted_utf8} ) : 0 ) +
           ( $cfg->{want}{line_endings} ? ( $R->{eol_converted} )  : 0 ) );
 
-    if ( $pending_work == 0 && $R->{collisions} == 0 ) {
+    if ( !$pending_work && !$R->{errors} && !$R->{interventions} ) {
         emit('No changes required');
     }
 
@@ -2383,7 +2385,7 @@ The program is a dry-run unless C<--apply> is given.
 
 =item B<--dry-run>
 
-Report changes without writing anything (default).
+Preview changes (default). An explicitly requested report is still written.
 
 =item B<--apply>
 
@@ -2536,7 +2538,8 @@ modified. Symlink loops are detected when following.
 If the target lives in a Git repository and C<git> is available, the working
 tree state is reported with C<git status --porcelain> before changes and with
 C<git status --short>, C<git diff --check> and C<git diff --stat> after
-applying. No destructive Git command (reset, clean, commit, push) is ever run.
+applying. Git queries disable optional index writes. Modified paths remain
+eligible for normalization. No destructive Git command is ever run.
 C<--no-git> disables all Git interaction. Git is never required.
 
 =head1 PLATFORM NOTES

@@ -72,7 +72,7 @@ make uninstall-secureblue
 ```
 
 Source scripts always carry an extension. Recipes use `install(1)` and strip
-source extensions (`.pl`, `.bash`, `.ksh`, `.sh`, and `.yaml` for
+source extensions (`.pl`, `.bash`, `.ksh`, `.sh`, `.py`, and `.yaml` for
 bundled configs) when installing commands and helpers in `${DESTDIR}${BINDIR}`
 or `${DESTDIR}${TESTS_FORMAT_DIR}`. The Makefile delegates install, uninstall,
 help, and format loops to `scripts/manage-install.sh`, so its recipes stay
@@ -80,7 +80,8 @@ declarative and BSD make compatible. Windows scripts remain in `windows/` and ar
 
 Installing replaces existing scripts and launchers at the selected destination,
 including manually installed copies and local edits. The Debian, OpenBSD,
-SecureBlue and Perl targets record the new contents under `.scripts-install`.
+SecureBlue, Perl, Shell and developer tool targets record installed files
+under `.scripts-install`.
 Uninstall retains files edited after installation and reports them.
 
 ## Windows installation
@@ -224,8 +225,8 @@ Missing optional tools are reported as skipped checks; a completed run does
 not imply that those tools ran.
 
 Scripts in `debian/`, `openbsd/`, `secureblue/`, `shell/`, and `tests-format/`
-must not introduce Python code and must not embed Perl source in shell
-scripts. Use native tools or a standalone Perl helper program. The Arti installer uses the standalone
+keep Python confined to the standalone `debian/simplex-relay-check.py`
+SQLite migration check. Do not embed Python or Perl in shell scripts. Use native tools or a standalone Perl helper program. The Arti installer uses the standalone
 `secureblue/arti-config.pl` helper for TOML/unit rendering.
 
 `make test` completes validation before starting isolated regression tests for
@@ -233,6 +234,11 @@ validators, installer failure handling, permissions, shell correctness, both
 Perl programs, delivery transactions, release verification, and website
 synchronization filters. Perl test invocations are isolated and use core
 modules. This order also holds with `make -j`.
+
+Run `make test-storage` separately in a disposable Linux workspace as an
+ordinary account with sqlite3 and PostgreSQL on PATH. The manual Ubuntu
+job runs this test and reports extraction and normalization resource use.
+See [storage integration](tests-format/README.md#storage-integration).
 
 Use `make format` to apply available formatters explicitly. Each validator
 accepts `--check` (the default), `--format`, and `--strict` before `[ROOT_DIR]`.
@@ -247,7 +253,9 @@ commands even with `-n`. Likewise, `perl -c` executes compile-time blocks and
 loads modules; these source validators assume trusted input.
 
 GitHub Actions workflows run only by manual dispatch. Use the Actions tab
-to start Agent Knowledge Validation or Platform Validation. The platform
+to start Agent Knowledge Validation or Platform Validation. Dispatches run
+independently. Supply `base` to Agent Knowledge Validation for a revision
+comparison in addition to the checkout and contract checks. The platform
 workflow runs isolated checks on Ubuntu, a Debian 13 container, Windows Server
 2025, and an OpenBSD 8.0 VM. Ubuntu runs `make test` with strict shell and
 Perl validation. Windows runs the installer, analyzer and mocked regression
@@ -294,8 +302,12 @@ Findings are classified as `ERROR`, `WARNING`, `INFO` or `UNVERIFIED`. The exit 
 
 ## SecureBlue shell aliases
 
-`make install-shell` installs `shell/aliases.bash` and `shell/vi-mode.bash` to
-`${BASH_CONF_DST_DIR}`.
+`make install-shell` installs `shell/aliases.bash`, `shell/environment.bash`
+and `shell/vi-mode.bash` under `${DESTDIR}${BASH_CONF_DST_DIR}`.
+Staged installs and removals skip `chattr`. Shell and developer tool
+uninstallers preserve local edits and report them with a nonzero exit.
+Files installed before tracking began remain in place until manually
+reviewed or reinstalled. Back up edits before reinstalling.
 
 - Default user: `SECUREBLUE_USER=david`
 - Default path: `BASH_CONF_DST_DIR=/var/home/${SECUREBLUE_USER}/.bashrc.d`

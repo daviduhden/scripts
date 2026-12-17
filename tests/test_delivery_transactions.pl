@@ -67,7 +67,8 @@ subtest 'APT key checks admit exactly one approved primary key' => sub {
 subtest 'repository synchronization retains local Git metadata' => sub {
     plan skip_all => 'SecureBlue synchronization targets Linux'
       unless is_linux();
-    plan skip_all => 'Git is unavailable' unless find_command('git');
+    plan skip_all => 'Git and flock are required'
+      unless find_command('git') && find_command('flock');
     my $root = new_tempdir('github-sync-');
     my $program =
       functions_without_main("$REPOSITORY_ROOT/secureblue/sync-gh-repos.bash");
@@ -91,7 +92,19 @@ sync_single_repo repository "$TEST_ROOT/upstream" main
 for backup in "$BASE_DIR"/.repository.backup.*; do
     git -C "$backup/checkout" show-ref --verify refs/heads/local-history
 done
-test ! -e "$BASE_DIR/.repository.sync.lock"
+(
+    exec 9<"$BASE_DIR/.repository.sync.lock"
+    flock -n 9
+    if sync_single_repo repository "$TEST_ROOT/upstream" main; then exit 1; fi
+)
+# Simulate an interrupted publication with more than one retained backup.
+interrupted=$(mktemp -d "$BASE_DIR/.repository.backup.XXXXXX")
+mv "$BASE_DIR/repository" "$interrupted/checkout"
+if sync_single_repo repository "$TEST_ROOT/upstream" main; then exit 1; fi
+test ! -e "$BASE_DIR/repository"
+test -f "$interrupted/checkout/file"
+mv "$interrupted/checkout" "$BASE_DIR/repository"
+sync_single_repo repository "$TEST_ROOT/upstream" main
 SH
     my $result = run_command(
         cmd     => [ 'bash', '-c', "$program\n$commands" ],
@@ -293,28 +306,55 @@ SH
         unlike( $result->{stdout}, qr/exit 99/, 'failure is not masked' );
     };
 
-    subtest 'certificate reload failure is reported' => sub {
+    subtest 'Debian restarts again only after actual renewal' => sub {
         my $root     = new_tempdir('website-cert-restart-');
         my $script   = slurp("$REPOSITORY_ROOT/debian/sync-website.bash");
         my $function = extract_function( $script, 'post_update_steps' );
         my $commands = <<'SH';
 log() { :; }
-warn() { :; }
+warn() { echo warning; }
 error() { :; }
 chown() { :; }
 find() { :; }
 systemctl() { :; }
-certbot() { :; }
-restart_web_service() { return 1; }
+certbot() {
+    [[ $1 == --apache && $2 == renew && $4 == --deploy-hook ]] || return 1
+    case "$scenario" in
+        current) return 0 ;;
+        failed) return 1 ;;
+    esac
+    sh -c "$5" || return 1
+    [[ $scenario != partial ]]
+}
+restart_web_service() { echo restart; [[ $scenario != restart-failure ]]; }
 WWW_DIR=$1
+LOCKDIR=$1
+scenario=$2
 OWNER_USER=unused
 OWNER_GROUP=unused
 SERVICE_NAME=apache2
 post_update_steps
 SH
-        my $result = run_command( cmd =>
-              [ 'bash', '-eu', '-c', "$function\n$commands", 'test', $root ], );
-        isnt( $result->{returncode}, 0, 'failed second restart fails rollout' );
+        for my $case (
+            [ current           => 0, '' ],
+            [ failed            => 0, "warning\n" ],
+            [ renewed           => 0, "restart\n" ],
+            [ partial           => 0, "warning\nrestart\n" ],
+            [ 'restart-failure' => 1, "restart\n" ],
+          )
+        {
+            my ( $scenario, $status, $events ) = @$case;
+            my $dir = "$root/$scenario";
+            make_path($dir);
+            my $result = run_command(
+                cmd => [
+                    'bash', '-eu', '-c', "$function\n$commands",
+                    'test', $dir,  $scenario
+                ],
+            );
+            is( $result->{returncode}, $status, "$scenario status" );
+            is( $result->{stdout},     $events, "$scenario events" );
+        }
     };
 
     subtest 'atomic publication and rollback' => sub {
@@ -353,7 +393,8 @@ sub exercise_atomic {
     write_file( "$source/index.html", 'new' );
     write_file( "$source/AGENTS.md",  'private' );
     my $public = "$root/public";
-    symlink( $old, $public ) or die "cannot create public symlink: $!";
+    my $target = $shell eq 'ksh' ? './old' : $old;
+    symlink( $target, $public ) or die "cannot create public symlink: $!";
 
     my $commands = <<'SH';
 log() { :; }
@@ -373,9 +414,13 @@ status=0
 acquire_lock || status=$?
 [ "$status" -eq 2 ]
 stage_from_source "$2"
+if [ "$3" = ksh ]; then
+    [ "$(readlink "$WWW_DIR")" = "${ATOMIC_RELEASE##*/}" ]
+fi
 [ "$(cat "$WWW_DIR/index.html")" = new ]
 [ ! -e "$WWW_DIR/AGENTS.md" ]
 rollback_publication
+[ "$(readlink "$WWW_DIR")" = "$4" ]
 [ "$(cat "$WWW_DIR/index.html")" = old ]
 cleanup_lock
 [ ! -e "$LOCKDIR" ]
@@ -387,8 +432,8 @@ SH
     );
     my $result = run_command(
         cmd => [
-            $shell, '-eu',   '-c', $functions . "\n" . $commands,
-            'test', $public, $source
+            $shell, '-eu',   '-c',    $functions . "\n" . $commands,
+            'test', $public, $source, $shell, $target
         ],
         env     => $environment,
         timeout => 20,

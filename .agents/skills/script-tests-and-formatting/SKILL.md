@@ -57,6 +57,14 @@ The Linux workflow installs Ruff with Homebrew when the checkout contains Python
 offline Perl tooling tests use mocked Ruff and temporary Python fixtures.
 The tooling regression allows only the standalone Debian SimpleX Relay
 migration checker as a Python source in the repository.
+Exercise SQLite migration order and corruption with
+`bash tests/test_storage.bash --sqlite-only`. The separate `make test-storage`
+target also creates a private socket-only PostgreSQL cluster and tests the
+ordinary owner against separate source and rehearsal databases. Run it
+unprivileged in a disposable workspace. Keep it out of portable regressions.
+Share `tests/fixtures/ai-cli-contract.csv` across Linux and Windows tests.
+When changing the POSIX installer, interrupt a publication between its
+two renames and assert the resulting file and owner records.
 The Linux knfmt installer runs the upstream build unprivileged and uses
 system install(1) for the binary and manual page.
 The native Windows workflow exercises installation and reinstall under

@@ -49,6 +49,30 @@ check_command_destination() {
 	fi
 }
 
+# A rename can finish before the shell handles a signal. Inspect the
+# staged names to distinguish an unpublished program from a committed pair.
+finish_entry() {
+	status=$?
+	trap - 0
+	trap '' HUP INT TERM
+	if [ "$publishing" = yes ] && [ -f "$stage/record" ]; then
+		if [ ! -e "$stage/program" ] && [ ! -L "$stage/program" ]; then
+			if [ -f "$stage/previous" ] || [ -L "$stage/previous" ]; then
+				mv -f "$stage/previous" "$file" || die "cannot restore $file; inspect $stage"
+			else
+				rm -f "$file" || die "cannot remove $file; inspect $stage"
+			fi
+		fi
+		if [ -f "$stage/owner" ]; then
+			mv -f "$stage/owner" "$previous_record" || die "cannot restore $previous_record; inspect $stage"
+		fi
+		printf '%s Rolled back %s. Earlier publications remain installed.\n' "$INFO" "$file" >&2
+	fi
+	rm -f "$stage/program" "$stage/record" "$stage/previous" "$stage/owner"
+	rmdir "$stage"
+	exit "$status"
+}
+
 # The record path identifies the installation family. Its contents capture
 # the link target or a portable checksum and byte count for drift detection.
 managed_entry() (
@@ -92,17 +116,10 @@ managed_entry() (
 	done
 	[ "$phase" = publish ] || return 0
 
-	install -d "$destination" "$records/$install_family" ||
-		die "cannot create installation directories for $file"
+	mkdir -p "$records/$install_family" || die "cannot create records for $file"
 	stage=$(mktemp -d "$destination/.scripts-stage.XXXXXXXX")
-	trap '
-		if [ -f "$stage/owner" ]; then
-			mv -f "$stage/owner" "$previous_record" ||
-				die "cannot restore $previous_record; inspect $stage"
-		fi
-		rm -f "$stage/program" "$stage/record" "$stage/previous"
-		rmdir "$stage"
-	' 0
+	publishing=no
+	trap finish_entry 0
 	trap 'exit 1' HUP INT TERM
 	log "Installing $source -> $file"
 	if [ "$mode" = link ]; then
@@ -116,21 +133,12 @@ managed_entry() (
 	elif [ -f "$file" ]; then
 		ln "$file" "$stage/previous" || die "cannot prepare rollback for $file"
 	fi
+	publishing=yes
 	if [ -n "$previous_record" ]; then
 		mv "$previous_record" "$stage/owner" || die "cannot transfer $previous_record"
 	fi
 	mv -f "$stage/program" "$file" || die "cannot publish $file"
-	if ! mv -f "$stage/record" "$record"; then
-		if [ -f "$stage/previous" ] || [ -L "$stage/previous" ]; then
-			mv -f "$stage/previous" "$file" ||
-				die "cannot record or restore $file; inspect the destination before retrying"
-		else
-			rm -f "$file" ||
-				die "cannot record or remove $file; inspect the destination before retrying"
-		fi
-		die "cannot record $file; publication was rolled back"
-	fi
-	rm -f "$stage/owner"
+	mv -f "$stage/record" "$record" || die "cannot record $file"
 )
 
 install_list() {
@@ -186,6 +194,10 @@ with_install_lock() (
 		fi
 		mkdir -p "$destination" || die "cannot create $destination"
 	fi
+	for pending in "$destination"/.scripts-stage.*; do
+		[ ! -e "$pending" ] && [ ! -L "$pending" ] ||
+			die "unfinished installation; inspect $pending before retrying"
+	done
 	lock_directory="$destination/.scripts-install.lock"
 	mkdir "$lock_directory" ||
 		die "cannot acquire install lock: $lock_directory"
@@ -229,39 +241,53 @@ install_platform() {
 	log "$install_family helpers installed"
 }
 
-unlock_shell_dir() {
-	command -v chattr >/dev/null 2>&1 ||
-		die 'chattr not found'
-	if [ -e "$BASH_CONF_DST_DIR" ]; then
-		log "Removing immutable attribute from $BASH_CONF_DST_DIR"
-		chattr -i "$BASH_CONF_DST_DIR" 2>/dev/null || true
+shell_entries() {
+	install_family=shell
+	if [ "$1" = remove ]; then
+		remove_managed_entries "$BASH_CONF_DST_DIR"
+		return
 	fi
-	mkdir -p "$BASH_CONF_DST_DIR" ||
-		die "cannot create $BASH_CONF_DST_DIR"
+	for phase in check publish; do
+		# shellcheck disable=SC2086
+		for source in ${BASH_CONF_FILES:?}; do
+			managed_entry "$phase" 0644 "$source" "$BASH_CONF_DST_DIR" "${source##*/}"
+		done
+	done
 }
 
 restore_shell_dir() {
 	status=$?
 	trap - 0
-	log "Restoring immutable attribute on $BASH_CONF_DST_DIR"
 	chattr +i "$BASH_CONF_DST_DIR" || status=1
 	exit "$status"
 }
 
-copy_shell_files() {
-	trap restore_shell_dir 0
-	# shellcheck disable=SC2086
-	for source in ${BASH_CONF_FILES:-}; do
-		log "Installing $source -> $BASH_CONF_DST_DIR/${source##*/}"
-		install -m 0644 "$source" "$BASH_CONF_DST_DIR/${source##*/}" ||
-			die "cannot install $source"
-	done
-}
-
-install_shell_bash() {
-	log "Installing shell aliases for SecureBlue user '${SECUREBLUE_USER:-}'"
-	log 'SecureBlue shell aliases installed'
-}
+manage_shell() (
+	: "${BASH_CONF_DST_DIR:?}"
+	if [ -n "${DESTDIR:-}" ]; then
+		case "/$BASH_CONF_DST_DIR/" in
+		*/../*) die 'invalid staging path' ;;
+		esac
+		BASH_CONF_DST_DIR="$DESTDIR/${BASH_CONF_DST_DIR#/}"
+		parent=$BASH_CONF_DST_DIR
+		while [ "$parent" != "$DESTDIR" ] && [ -n "$parent" ]; do
+			[ ! -L "$parent" ] || die "symlink in staging path: $parent"
+			parent=${parent%/*}
+		done
+		[ "$1" != unlock ] || return 0
+	else
+		command -v chattr >/dev/null 2>&1 || die 'chattr not found'
+		if [ "$1" = remove ] && [ ! -d "$BASH_CONF_DST_DIR" ]; then return 0; fi
+		mkdir -p "$BASH_CONF_DST_DIR"
+		if [ "$1" != unlock ]; then
+			trap restore_shell_dir 0
+			trap 'exit 1' HUP INT TERM
+		fi
+		chattr -i "$BASH_CONF_DST_DIR"
+		[ "$1" != unlock ] || return 0
+	fi
+	with_install_lock "$BASH_CONF_DST_DIR" "$1" shell_entries "$1"
+)
 
 install_perl() {
 	install_family=perl
@@ -305,8 +331,8 @@ case ":\${PATH-}:" in
 	*) export PATH="\${PATH:+\$PATH:}"'$quoted_dir' ;;
 esac
 EOF
-	chmod 0644 "$tmp_profile"
-	mv -f "$tmp_profile" "$profile" || die "cannot install $profile"
+	install_family=tests-format-profile
+	managed_entry publish 0644 "$tmp_profile" "$profile_dir" scripts-tests-format.sh
 	log "Installed PATH configuration in $profile"
 )
 
@@ -324,24 +350,20 @@ install_tests_format() {
 		*) die 'TESTS_FORMAT_DIR must be absolute when added to PATH' ;;
 		esac
 	fi
-	log 'Installing Tests/Format scripts'
-	install -d "$DEST_TESTS_FORMAT/config" ||
-		die "cannot create $DEST_TESTS_FORMAT/config"
-	for cfg in \
-		"tests-format/clang-format.yaml:clang-format-all" \
-		"tests-format/clang-tidy.yaml:clang-tidy-all" \
-		"tests-format/fourmolu-all.yaml:fourmolu-all"; do
-		source=${cfg%%:*}
-		destination=${cfg##*:}
-		install -m 0644 "$source" "$DEST_TESTS_FORMAT/config/$destination" ||
-			die "cannot install $source"
+	install_family=tests-format
+	for phase in check publish; do
+		for name in clang-format-all clang-tidy-all fourmolu-all; do
+			case "$name" in
+			fourmolu-all) yaml=$name ;;
+			*) yaml=${name%-all} ;;
+			esac
+			managed_entry "$phase" 0644 "tests-format/$yaml.yaml" "$DEST_TESTS_FORMAT/config" "$name"
+		done
+		install_list "$phase" "${TESTS_FORMAT_SCRIPTS:?}" "$DEST_TESTS_FORMAT"
 	done
 	# shellcheck disable=SC2086
 	for source in ${TESTS_FORMAT_SCRIPTS:?}; do
 		name=$(strip_extension "$source")
-		log "Installing $source -> $DEST_TESTS_FORMAT/$name"
-		install -m 0755 "$source" "$DEST_TESTS_FORMAT/$name" ||
-			die "cannot install $source"
 		if [ "${TESTS_FORMAT_LINKS:-0}" = "1" ]; then
 			install -d "$DESTBIN" || die "cannot create $DESTBIN"
 			if [ -L "$DESTBIN/$name" ] &&
@@ -372,42 +394,26 @@ uninstall_platform() {
 	log "$install_family helpers removed"
 }
 
-uninstall_shell() {
-	if [ -e "$BASH_CONF_DST_DIR" ]; then
-		chattr -i "$BASH_CONF_DST_DIR" 2>/dev/null || true
-	fi
-	# shellcheck disable=SC2086
-	for source in ${BASH_CONF_FILES:-}; do
-		rm -f -- "$BASH_CONF_DST_DIR/${source##*/}"
-	done
-	if [ -d "$BASH_CONF_DST_DIR" ]; then
-		chattr +i "$BASH_CONF_DST_DIR" 2>/dev/null || true
-	fi
-	log 'Shell helpers removed'
-}
-
 uninstall_tests_format() {
+	install_family=tests-format
+	status=0
+	remove_managed_entries "$DEST_TESTS_FORMAT" || status=1
+	remove_managed_entries "$DEST_TESTS_FORMAT/config" || status=1
 	# shellcheck disable=SC2086
 	for source in ${TESTS_FORMAT_SCRIPTS:?}; do
 		name=$(strip_extension "$source")
-		rm -f -- "$DEST_TESTS_FORMAT/$name"
 		if [ "${TESTS_FORMAT_LINKS:-0}" = "1" ] &&
 			[ -L "$DESTBIN/$name" ] &&
 			[ "$(readlink "$DESTBIN/$name")" = "$TESTS_FORMAT_DIR/$name" ]; then
 			rm -f -- "$DESTBIN/$name"
 		fi
 	done
-	for name in clang-format-all clang-tidy-all fourmolu-all; do
-		rm -f -- "$DEST_TESTS_FORMAT/config/$name"
-	done
 	rmdir "$DEST_TESTS_FORMAT/config" 2>/dev/null || true
 	if [ -n "$TESTS_FORMAT_PROFILE_DIR" ]; then
-		profile="$DESTDIR/${TESTS_FORMAT_PROFILE_DIR#/}/scripts-tests-format.sh"
-		if is_managed_tests_format_profile "$profile"; then
-			rm -f -- "$profile"
-		fi
+		install_family=tests-format-profile
+		remove_managed_entries "$DESTDIR/${TESTS_FORMAT_PROFILE_DIR#/}" || status=1
 	fi
-	log 'Tests/Format helpers removed'
+	return "$status"
 }
 
 format_sources() {
@@ -428,7 +434,7 @@ Targets:
   install-openbsd          Install OpenBSD helper scripts into ${DESTBIN}
   install-secureblue       Install SecureBlue helpers into ${DESTBIN} and units into ${DEST_SYSTEMD_USER}
   install-shell            Install SecureBlue Bash shell helpers
-  install-shell-bash       Install shell aliases into ${BASH_CONF_DST_DIR} (with chattr -i/+i)
+  install-shell-bash       Install Bash helpers into ${DESTDIR}${BASH_CONF_DST_DIR}
   install-shell-openbsd    Guidance for installing shell helpers on OpenBSD
   install-perl             Install perl helper scripts into ${DESTBIN}
   install-tests-format     Install developer validators/formatters into ${DEST_TESTS_FORMAT}
@@ -445,6 +451,7 @@ Targets:
   test-manpages            Run mandoc lint when mandoc is installed
   test-python              Run cache-free Python validation with Ruff
   test-regression          Run only the regression tests
+  test-storage             Run disposable SQLite and PostgreSQL integration checks
   test-tooling             Run validator/installer temporary-tree regressions
   test-delivery            Run delivery/release transaction regressions
   test-agent-knowledge     Run the agent-knowledge validator contract tests
@@ -474,22 +481,22 @@ install-secureblue)
 	platform_list=${SECUREBLUE_SCRIPTS:?}
 	with_platform_install_locks install secureblue install_platform
 	;;
-install-shell-bash-unlock) unlock_shell_dir ;;
-install-shell-bash-copy) copy_shell_files ;;
-install-shell-bash) install_shell_bash ;;
+install-shell-bash-unlock) manage_shell unlock ;;
+install-shell-bash-copy) manage_shell install ;;
+install-shell-bash) manage_shell install ;;
 install-shell) log 'Shell helpers installed' ;;
 install-shell-openbsd)
 	log 'OpenBSD does not support chattr immutable flags like Linux.'
 	log 'Copy shell/aliases.bash manually to your preferred shell profile location.'
 	;;
 install-perl) with_install_lock "$DESTBIN" install install_perl ;;
-install-tests-format) install_tests_format ;;
+install-tests-format) with_install_lock "$DEST_TESTS_FORMAT" install install_tests_format ;;
 uninstall-debian) with_platform_install_locks remove debian uninstall_platform ;;
 uninstall-openbsd) with_platform_install_locks remove openbsd uninstall_platform ;;
 uninstall-secureblue) with_platform_install_locks remove secureblue uninstall_platform ;;
-uninstall-shell) uninstall_shell ;;
+uninstall-shell) manage_shell remove ;;
 uninstall-perl) with_platform_install_locks remove perl uninstall_platform ;;
-uninstall-tests-format) uninstall_tests_format ;;
+uninstall-tests-format) with_install_lock "$DEST_TESTS_FORMAT" remove uninstall_tests_format ;;
 format) format_sources ;;
 help) show_help ;;
 *)

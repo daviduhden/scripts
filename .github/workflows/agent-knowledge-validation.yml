@@ -11,6 +11,7 @@ on:
 permissions:
   contents: read
 
+# Each manual dispatch keeps its own history and optional comparison base.
 concurrency:
   group: agent-knowledge-validation-${{ github.run_id }}
   cancel-in-progress: true
@@ -32,6 +33,9 @@ jobs:
         run: prove tests/agent_knowledge_validator/test_validator.pl
       - name: Run canonical worktree validation
         run: perl scripts/validate-agent-knowledge.pl --scope worktree
+      - name: Report validation scope
+        if: inputs.base == ''
+        run: echo "Worktree and contract tests at $GITHUB_SHA. Supply base to check a commit range."
       - name: Validate the requested commit range
         if: inputs.base != ''
         env:
@@ -41,4 +45,5 @@ jobs:
           head=$(git rev-parse --verify HEAD)
           test "$head" = "$GITHUB_SHA"
           test -z "$(git status --porcelain)"
+          echo "Checking changes from the merge base of $base and $head through $head"
           perl scripts/validate-agent-knowledge.pl --scope range --base "$base" --head "$head"

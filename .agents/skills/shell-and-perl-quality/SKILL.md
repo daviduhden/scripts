@@ -186,6 +186,14 @@ temporary trees and must not touch repository files.
 
 ## Maintenance & Continuous Learning
 
+Keep Git reporting in `normalize-files` under `GIT_OPTIONAL_LOCKS=0` so
+status queries avoid refreshing the index in preview mode. Test modified
+paths as eligible inputs and suppress clean summaries on unresolved errors.
+For OpenBSD atomic website deployment, use sibling-relative links inside
+httpd's chroot and restore original link text exactly. When testing Debian
+Certbot renewal, simulate the deploy hook separately from the command exit
+status. Current certificates also return zero.
+
 Keep release extraction roots private to their invoking account, reject
 pre-existing linked member parents, and open member outputs exclusively.
 Use an owned mode-0700 work directory in extraction fixtures, as the

@@ -745,12 +745,19 @@ scan_one() {
 	# These callers source an installed helper. Inspect its declarations
 	# from the checkout without evaluating the script.
 	function_library=
+	recovery_library=
 	case "$f" in
 	debian/update-xerj.bash | secureblue/update-xerj.bash)
 		[ ! -f scripts/xerj-clients.bash ] || function_library=scripts/xerj-clients.bash
 		;;
 	debian/update-ianus.bash | debian/update-simplex-servers.bash)
 		[ ! -f debian/ghcup-build.bash ] || function_library=debian/ghcup-build.bash
+		if [ "$f" = debian/update-simplex-servers.bash ] && [ -f debian/simplex-recovery.bash ]; then
+			recovery_library=debian/simplex-recovery.bash
+		fi
+		;;
+	debian/simplex-recovery.bash)
+		[ ! -f debian/update-simplex-servers.bash ] || function_library=debian/update-simplex-servers.bash
 		;;
 	esac
 	# Candidates are deduplicated first. The probe loop is a pipeline subshell,
@@ -765,6 +772,7 @@ scan_one() {
 		esac
 		definition="^[[:space:]]*${c}[[:space:]]*\([[:space:]]*\)"
 		if grep -Eq "$definition" "$f" 2>/dev/null ||
+			{ [ -n "$recovery_library" ] && grep -Eq "$definition" "$recovery_library"; } ||
 			{ [ -n "$function_library" ] && grep -Eq "$definition" "$function_library"; }; then
 			continue
 		fi

@@ -1,8 +1,9 @@
 # Python to Perl migration
 
-This repository no longer uses Python for project-maintained tools. The
-migration replaced every `.py` program and Python-based test suite with Perl
-under the same functional interfaces.
+The original Python tools and regression suites listed below migrated to
+Perl. Later, [the Relay database checker](../debian/simplex-relay-check.py)
+introduced a single Python 3 runtime helper. It uses standard-library
+SQLite to compare both stores after offline migration.
 
 ## Inventory and status
 
@@ -16,7 +17,7 @@ under the same functional interfaces.
 | `tests/test_sync_website_filters.py` | `tests/test_sync_website_filters.pl` | migrated |
 | `tests/test_tooling.py` | `tests/test_tooling.pl` | migrated |
 
-## Python validation retained for external trees
+## Python validation for the Relay helper and external trees
 
 `tests-format/validate-python.sh` and the `test-python` Makefile target have
 been restored from Git history. The validator is installed with the developer
@@ -28,8 +29,8 @@ restore the migrated Python programs or Python-based test harnesses.
 ## Verification
 
 - `perl -c` and `perltidy` for every new Perl program
-- `prove` for every migrated suite: 46 validator contract tests and 26
-  delivery/release/website/tooling tests
+- `prove` for the validator contract and delivery, release, website and
+  tooling suites
 - `make check` and `make test`
 - `make check-agent-knowledge`
 
@@ -44,7 +45,7 @@ implementation before its removal.
 
 `policycoreutils-python-utils` in `secureblue/setup-clamav.bash` is the name of
 a third-party RPM package, not project Python code. `tests/test_tooling.pl`
-intentionally checks that no `.py` source files remain.
+checks that `debian/simplex-relay-check.py` is the only `.py` source.
 
 ## Remaining limitations
 

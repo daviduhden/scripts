@@ -1,7 +1,7 @@
 # Architecture
 
 The repository is a collection of self-contained administration programs.
-Each source script carries an extension (`.bash`, `.ksh`, `.sh`, or `.pl`);
+Each source script carries an extension (`.bash`, `.ksh`, `.sh`, `.pl`, or `.py`);
 install targets remove it from the installed command name. Scripts do not
 require a shared runtime library, but focused helpers such as
 `release-verify.pl`, `bootargs.pl`, `xerj-config.pl`, and `rename-link.pl`
@@ -52,13 +52,20 @@ APT and Homebrew manage their own transactions. Website synchronization
 supports an opt-in atomic symlink release and a compatible in-place mode.
 Stale locks require inspection before removal.
 
-The Debian, OpenBSD, SecureBlue and Perl make targets preflight their
+The Debian, OpenBSD, SecureBlue, Shell, developer and Perl make targets preflight their
 destinations and record the files they install. Uninstall preserves files whose
 contents have changed. A reinstall replaces same-name scripts and launchers, including
 untracked copies. When platforms share a command directory, the latest installer takes ownership of overlapping commands. SecureBlue
 service units still require a matching install record or explicit adoption
 of an identical legacy unit with `ADOPT_LEGACY=1`. Use trusted destination
 directories that are writable only by the owning administrator or user.
+
+Each managed entry is committed when its new record replaces the old
+one. A trapped failure between the two renames restores the previous
+file and owner. Earlier successful entries remain installed. After an
+uncatchable interruption inspect `.scripts-stage.*` and `.scripts-install.lock`
+before retrying. Compare the candidate and previous file with the family
+record, and retain the evidence until the owning entry is consistent.
 
 ## Tests and CI
 
