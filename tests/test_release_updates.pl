@@ -887,6 +887,34 @@ BASH
     isnt( $result->{returncode}, 0, 'refuses legacy link archive marker' );
 };
 
+subtest 'Ianus preserves the optional identity guard' => sub {
+    my $root   = new_tempdir('ianus-identity-');
+    my $script = 'debian/update-ianus.bash';
+    my $site   = "$root/ianus.toml";
+    my $check  = 'check_storage "$TEST_ROOT/ianus.toml" "$TEST_ROOT"';
+    my $key    = 'require_existing_identity';
+    for my $backend (qw(sqlite postgresql)) {
+        my $base = "[storage]\ndirectory = \"$root\"\n";
+        $base .=
+          $backend eq 'sqlite'
+          ? "encrypted = true\n"
+          : "backend = \"postgresql\"\nencrypted = false\n";
+        for my $value (qw(true false)) {
+            my $config = $base . "$key = $value # site policy\n";
+            write_file( $site, $config );
+            my $result = run_shell( $root, $script, "$check $backend" );
+            is( $result->{returncode}, 0, "$backend accepts $value" )
+              or diag $result->{stderr};
+            is( slurp($site), $config, 'site policy unchanged' );
+        }
+        for my $bad ( '"true"', '1', "true\n$key = false", "true\nother = 1" ) {
+            write_file( $site, $base . "$key = $bad\n" );
+            my $result = run_shell( $root, $script, "$check $backend" );
+            isnt( $result->{returncode}, 0, "$backend rejects $bad" );
+        }
+    }
+};
+
 subtest 'Ianus must stay active without an automatic restart' => sub {
     my $root = new_tempdir('ianus-health-');
     for my $mode (qw(stable restart crash)) {

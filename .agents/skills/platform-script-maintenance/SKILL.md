@@ -333,6 +333,11 @@ projects with the pinned vendor layout. Scope GHCRTS to the build command
 so the unit tests and version probe use compiled defaults. Compile the
 integration suite but reserve its execution for a private lab.
 
+Compare the Ianus updater's `check_storage` allowlist with the selected
+revision's `config/ianus.toml` and `src/Ianus/Config.hs`. Test both backends
+with and without optional keys in `tests/test_release_updates.pl`. Leave
+`require_existing_identity` enforcement to Ianus and preserve the site value.
+
 For Ianus revisions with LinkRegistry/Postgres.hs, run the checkout's
 `build-record.py check-backend` under the build user on the dry-run and
 compiled plans. Pass the explicit temporary plan path. Set `-Werror` for the

@@ -64,6 +64,8 @@ check_storage() {
 					value = substr($0, 2, length - 2)
 					if (key == "directory") dir = value
 					else backend = value
+				} else if (key == "require_existing_identity") {
+					if ($0 !~ /^(true|false)$/) exit 1
 				} else if (key == "encrypted") encrypted = $0
 				else if (key == "encrypt_links") links = $0
 				else if (key !~ /^(retention_seconds|link_registry_max_bytes)$/) exit 1
