@@ -45,15 +45,17 @@ those checks passed. Make dialect/platform omissions are expected skips.
 Python validation requires Ruff whenever `.py` files exist, in both normal
 and strict modes, and skips Ruff for an empty tree. `make test-python` runs
 this validator; `install-tests-format` installs it. Ruff calls disable caches
-and only format mode runs `ruff clean`. The Linux job prepends the runner's
-Homebrew bin directory for installation and all later test steps. Use its
-shfmt for formatting, cpanminus with brewed Perl for Perl::Critic, and uv
-for mbake. The Debian container exercises distribution-native dependencies.
+and only format mode runs `ruff clean`. On Ubuntu use distro Perl, perltidy,
+Perl::Critic and GNU time. Keep mbake and Ruff in a temporary venv and
+install pinned shfmt and checkmake with GOBIN in the same bin directory.
+Verify the ShellCheck release digest before extracting its executable.
+This keeps Linux checks independent of Homebrew's kernel-specific network
+sandbox. The Debian container exercises distribution-native dependencies.
 When updating its digest, verify the `debian:13` manifest against the registry.
-On Linux, profile release extraction with the GNU time formula's
-`bin/time`. Invoke checkout-local build helpers with an explicit `./`
+On Linux, profile extraction and normalization with `/usr/bin/time`.
+Invoke checkout-local build helpers with an explicit `./`
 path so the host command probe only checks commands resolved through PATH.
-The Linux workflow installs Ruff with Homebrew when the checkout contains Python sources;
+The Linux workflow installs Ruff when the checkout contains Python sources;
 offline Perl tooling tests use mocked Ruff and temporary Python fixtures.
 The tooling regression allows only the standalone Debian SimpleX Relay
 migration checker as a Python source in the repository.

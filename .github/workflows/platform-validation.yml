@@ -24,19 +24,24 @@ jobs:
           persist-credentials: false
       - name: Install analysis tools in the disposable runner
         run: |
-          brew_bin=/home/linuxbrew/.linuxbrew/bin
-          export PATH="$brew_bin:$PATH"
-          echo "$brew_bin" >> "$GITHUB_PATH"
-          brew install shellcheck shfmt checkbashisms ksh93 bmake checkmake mandoc \
-            rsync gnu-time jq perl perltidy cpanminus uv
-          perl -S cpanm --mirror https://cpan.metacpan.org --mirror-only \
-            --local-lib-contained "$RUNNER_TEMP/perl5" Perl::Critic
-          echo "PERL_LOCAL_LIB=$RUNNER_TEMP/perl5" >> "$GITHUB_ENV"
-          UV_TOOL_BIN_DIR="$RUNNER_TEMP/mbake-bin" uv tool install 'mbake==1.5.0'
-          echo "$RUNNER_TEMP/mbake-bin" >> "$GITHUB_PATH"
+          sudo apt-get -o APT::Update::Error-Mode=any update
+          sudo apt-get install -y --no-install-recommends devscripts ksh93u+m bmake \
+            mandoc rsync time jq perl perltidy libperl-critic-perl sqlite3
+          tools="$RUNNER_TEMP/validation-tools"
+          python3 -m venv "$tools"
+          echo "$tools/bin" >> "$GITHUB_PATH"
+          "$tools/bin/python" -m pip install 'mbake==1.5.0'
           if [[ -n $(git ls-files -- '*.py') ]]; then
-            brew install ruff
+            "$tools/bin/python" -m pip install 'ruff==0.17.7'
           fi
+          export GOBIN="$tools/bin"
+          go install mvdan.cc/sh/v3/cmd/shfmt@v3.15.0
+          go install github.com/checkmake/checkmake/cmd/checkmake@v0.3.2
+          cd "$tools"
+          curl --retry 3 -fsSL -o shellcheck.tar.xz \
+            https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.x86_64.tar.xz
+          echo '28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754  shellcheck.tar.xz' | sha256sum -c -
+          tar -xJf shellcheck.tar.xz -C bin --strip-components=1 shellcheck-v0.12.0/shellcheck
       - name: Check and test without invoking administrative utilities
         run: |
           export TMPDIR="$RUNNER_TEMP/validation"
@@ -49,14 +54,14 @@ jobs:
           PATH="${pg_bin%/*}:$PATH" TMPDIR="$RUNNER_TEMP" make test-storage
       - name: Measure bounded release extraction
         if: ${{ !cancelled() }}
-        run: '"$(brew --prefix gnu-time)/bin/time" -v perl tests/profile_release_verify.pl'
+        run: /usr/bin/time -v perl tests/profile_release_verify.pl
       - name: Measure normalizer memory on synthetic text
         run: |
           sample=$(mktemp -d "$RUNNER_TEMP/normalize.XXXXXXXX")
           for mib in 1 8; do
             echo "Input size in MiB $mib"
             head -c "$((mib * 1048576))" /dev/zero | tr '\000' 'a' > "$sample/sample.txt"
-            "$(brew --prefix gnu-time)/bin/time" -v perl perl/normalize-files.pl \
+            /usr/bin/time -v perl perl/normalize-files.pl \
               --dry-run --no-git --max-bytes 16777216 "$sample"
           done
       - name: Show validator logs, including skipped checks
