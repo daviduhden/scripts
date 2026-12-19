@@ -145,7 +145,11 @@ install_list() {
 	# The list is a whitespace-separated Make variable.
 	# shellcheck disable=SC2086
 	for source in $2; do
-		managed_entry "$1" 0755 "$source" "$3" "$(strip_extension "$source")"
+		command_dir=$3
+		if [ "$install_family:$source" = debian:debian/update-haskell.bash ]; then
+			command_dir=$platform_extra
+		fi
+		managed_entry "$1" 0755 "$source" "$command_dir" "$(strip_extension "$source")"
 	done
 }
 
@@ -210,10 +214,10 @@ with_platform_install_locks() {
 	operation=$1
 	family=$2
 	shift 2
-	if [ "$family" = secureblue ] && [ "$DESTBIN" != "$DEST_SYSTEMD_USER" ]; then
-		# Keep the bin/unit lock order consistent across install and removal.
+	# Keep the bin lock first when a platform also installs into a second directory.
+	if [ -n "${platform_extra:-}" ] && [ "$DESTBIN" != "$platform_extra" ]; then
 		with_install_lock "$DESTBIN" "$operation" \
-			with_install_lock "$DEST_SYSTEMD_USER" "$operation" "$@" "$family"
+			with_install_lock "$platform_extra" "$operation" "$@" "$family"
 	else
 		with_install_lock "$DESTBIN" "$operation" "$@" "$family"
 	fi
@@ -387,8 +391,8 @@ uninstall_platform() {
 	install_family=$1
 	status=0
 	remove_managed_entries "$DESTBIN" || status=1
-	if [ "$install_family" = secureblue ]; then
-		remove_managed_entries "$DEST_SYSTEMD_USER" || status=1
+	if [ -n "${platform_extra:-}" ] && [ "$DESTBIN" != "$platform_extra" ]; then
+		remove_managed_entries "$platform_extra" || status=1
 	fi
 	[ "$status" -eq 0 ] || return "$status"
 	log "$install_family helpers removed"
@@ -430,7 +434,7 @@ Usage: make [target]
 
 Targets:
   all                      Install the OS-independent runtime helper (Perl only)
-  install-debian           Install Debian helper scripts into ${DESTBIN}
+  install-debian           Install Debian helpers into ${DESTBIN} and update-haskell into ${DESTSBIN}
   install-openbsd          Install OpenBSD helper scripts into ${DESTBIN}
   install-secureblue       Install SecureBlue helpers into ${DESTBIN} and units into ${DEST_SYSTEMD_USER}
   install-shell            Install SecureBlue Bash shell helpers
@@ -438,7 +442,7 @@ Targets:
   install-shell-openbsd    Guidance for installing shell helpers on OpenBSD
   install-perl             Install perl helper scripts into ${DESTBIN}
   install-tests-format     Install developer validators/formatters into ${DEST_TESTS_FORMAT}
-  uninstall-debian         Remove Debian helpers from ${DESTBIN}
+  uninstall-debian         Remove managed Debian helpers from bin and sbin
   uninstall-openbsd        Remove OpenBSD helpers and wrapper links
   uninstall-secureblue     Remove SecureBlue helpers and user units
   uninstall-perl           Remove Perl helpers
@@ -461,16 +465,24 @@ Targets:
   clean                    No-op clean target
   help                     Show this help
 
-Variables: PREFIX=${PREFIX} DESTDIR=${DESTDIR} BINDIR=${BINDIR} SYSTEMD_USER_UNIT_DIR=${SYSTEMD_USER_UNIT_DIR} TESTS_FORMAT_DIR=${TESTS_FORMAT_DIR} TESTS_FORMAT_LINKS=${TESTS_FORMAT_LINKS}
+Variables: PREFIX=${PREFIX} DESTDIR=${DESTDIR} BINDIR=${BINDIR} SBINDIR=${SBINDIR} SYSTEMD_USER_UNIT_DIR=${SYSTEMD_USER_UNIT_DIR} TESTS_FORMAT_DIR=${TESTS_FORMAT_DIR} TESTS_FORMAT_LINKS=${TESTS_FORMAT_LINKS}
            TESTS_FORMAT_PROFILE_DIR=${TESTS_FORMAT_PROFILE_DIR} (empty disables PATH integration)
 EOF
 }
 
+debian_admin_destination() {
+	platform_list=${DEBIAN_SCRIPTS:?}
+	case " $platform_list " in
+	*" debian/update-haskell.bash "*) platform_extra=${DESTSBIN:?} ;;
+	esac
+}
+
+platform_extra=
 command=${1:-}
 shift || true
 case "$command" in
 install-debian)
-	platform_list=${DEBIAN_SCRIPTS:?}
+	debian_admin_destination
 	with_platform_install_locks install debian install_platform
 	;;
 install-openbsd)
@@ -479,6 +491,7 @@ install-openbsd)
 	;;
 install-secureblue)
 	platform_list=${SECUREBLUE_SCRIPTS:?}
+	platform_extra=$DEST_SYSTEMD_USER
 	with_platform_install_locks install secureblue install_platform
 	;;
 install-shell-bash-unlock) manage_shell unlock ;;
@@ -491,9 +504,15 @@ install-shell-openbsd)
 	;;
 install-perl) with_install_lock "$DESTBIN" install install_perl ;;
 install-tests-format) with_install_lock "$DEST_TESTS_FORMAT" install install_tests_format ;;
-uninstall-debian) with_platform_install_locks remove debian uninstall_platform ;;
+uninstall-debian)
+	debian_admin_destination
+	with_platform_install_locks remove debian uninstall_platform
+	;;
 uninstall-openbsd) with_platform_install_locks remove openbsd uninstall_platform ;;
-uninstall-secureblue) with_platform_install_locks remove secureblue uninstall_platform ;;
+uninstall-secureblue)
+	platform_extra=$DEST_SYSTEMD_USER
+	with_platform_install_locks remove secureblue uninstall_platform
+	;;
 uninstall-shell) manage_shell remove ;;
 uninstall-perl) with_platform_install_locks remove perl uninstall_platform ;;
 uninstall-tests-format) with_install_lock "$DEST_TESTS_FORMAT" remove uninstall_tests_format ;;

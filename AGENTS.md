@@ -91,6 +91,13 @@ helper for libraries, headers, certificates and build metapackages.
 Keep package installation out of SimpleX read-only checks and retain the
 first-install service guard when updating Coturn itself.
 
+The global `update-haskell` command installs under `${SBINDIR}` so
+the VPS3 cron path `/usr/local/sbin/update-haskell` survives reinstallations.
+Manage it with the Debian install records and honor `DESTDIR`. Keep cron,
+logrotate, and the build account site-owned. This command follows stable
+GHCup latest tags for the shared toolchain. It leaves the pinned private
+SimpleX and Ianus build toolchains independent.
+
 Keep the Ianus deployment assets in the root-owned checkout. Build and test
 a separate copy under the transient build user. Install pinned GHC and Cabal
 through GHCup inside each build unit's private state. Verify the GHCup binary

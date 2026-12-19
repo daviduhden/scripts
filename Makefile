@@ -10,6 +10,8 @@ PREFIX ?= /usr/local
 DESTDIR ?=
 BINDIR ?= ${PREFIX}/bin
 DESTBIN = ${DESTDIR}${BINDIR}
+SBINDIR ?= ${PREFIX}/sbin
+DESTSBIN = ${DESTDIR}${SBINDIR}
 SYSTEMD_USER_UNIT_DIR ?= ${PREFIX}/lib/systemd/user
 DEST_SYSTEMD_USER = ${DESTDIR}${SYSTEMD_USER_UNIT_DIR}
 TESTS_FORMAT_DIR ?= ${PREFIX}/libexec/scripts
@@ -40,6 +42,7 @@ DEBIAN_SCRIPTS = \
 	debian/update-btop.bash \
 	debian/update-fastfetch.bash \
 	debian/update-golang.bash \
+	debian/update-haskell.bash \
 	debian/update-lyrebird.bash \
 	debian/update-monero.bash \
 	debian/update-msedit.bash \
@@ -125,7 +128,8 @@ clean:
 	@echo "${INFO} Nothing to clean"
 
 install-debian:
-	@INFO='${INFO}' DESTBIN='${DESTBIN}' DEBIAN_SCRIPTS='${DEBIAN_SCRIPTS}' \
+	@INFO='${INFO}' DESTBIN='${DESTBIN}' DESTSBIN='${DESTSBIN}' \
+		DEBIAN_SCRIPTS='${DEBIAN_SCRIPTS}' \
 		$(MANAGE) install-debian
 
 install-openbsd:
@@ -171,7 +175,8 @@ install-tests-format:
 	@${TESTS_FORMAT_ENV} $(MANAGE) install-tests-format
 
 uninstall-debian:
-	@INFO='${INFO}' DESTBIN='${DESTBIN}' $(MANAGE) uninstall-debian
+	@INFO='${INFO}' DESTBIN='${DESTBIN}' DESTSBIN='${DESTSBIN}' \
+		DEBIAN_SCRIPTS='${DEBIAN_SCRIPTS}' $(MANAGE) uninstall-debian
 
 uninstall-openbsd:
 	@INFO='${INFO}' DESTBIN='${DESTBIN}' $(MANAGE) uninstall-openbsd
@@ -247,7 +252,7 @@ test-agent-knowledge:
 	@prove tests/agent_knowledge_validator/test_validator.pl
 
 HELP_ENV = INFO='${INFO}' PREFIX='${PREFIX}' DESTDIR='${DESTDIR}' \
-	BINDIR='${BINDIR}' DESTBIN='${DESTBIN}' \
+	BINDIR='${BINDIR}' DESTBIN='${DESTBIN}' SBINDIR='${SBINDIR}' DESTSBIN='${DESTSBIN}' \
 	SYSTEMD_USER_UNIT_DIR='${SYSTEMD_USER_UNIT_DIR}' \
 	DEST_SYSTEMD_USER='${DEST_SYSTEMD_USER}' \
 	TESTS_FORMAT_DIR='${TESTS_FORMAT_DIR}' \

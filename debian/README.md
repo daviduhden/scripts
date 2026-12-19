@@ -8,7 +8,8 @@ elevate only individual steps use `sudo` for those commands. Downloads and
 package installation require network access.
 
 From the repository root, install with `make install-debian`. Installed commands
-omit the `.bash` extension and default to `/usr/local/bin`. To run a source file,
+omit the `.bash` extension and default to `/usr/local/bin`. The `update-haskell`
+command uses `SBINDIR` (default `/usr/local/sbin`). To run a source file,
 use `bash debian/<script>.bash` as your normal user; global-root scripts request
 elevation automatically.
 The release updaters use the auxiliary `release-verify.pl` helper, and
@@ -34,6 +35,7 @@ users.
 | [update-btop.bash](update-btop.bash) | Builds and stages btop++ as an unprivileged account in a disposable directory. Publishes selected outputs under `/usr/local`. |
 | [update-fastfetch.bash](update-fastfetch.bash) | Verifies the latest Fastfetch package against the GitHub release digest and checks Debian package metadata before installing through APT. |
 | [update-golang.bash](update-golang.bash) | Installs the latest stable Go from official tarballs into `/usr/local/go` and updates the system PATH. |
+| [update-haskell.bash](update-haskell.bash) | Maintains an existing root-managed GHCup toolchain and checks HLS compatibility with the active GHC. |
 | [update-ianus.bash](update-ianus.bash) | Builds Ianus from source with a pinned GHCup toolchain and runs its unit tests before installation. |
 | [update-lyrebird.bash](update-lyrebird.bash) | Builds the Lyrebird Tor transport with Go and Make as an unprivileged account in a disposable directory. Publishes the binary in `/usr/local/bin`. |
 | [update-monero.bash](update-monero.bash) | Updates Monero CLI binaries, configures `monerod`, and optionally builds and configures monero-lws. Verifies the signed hash list against the pinned binaryFate fingerprint and the upstream systemd unit against a pinned SHA-256. The LWS account is auto-detected (`monero-lws` if present, else the monerod user); override with `LWS_USER`/`LWS_GROUP`. Opens the firewall ports with nftables (`FIREWALL_TCP_PORTS`, default `18080 8443`). |
@@ -88,6 +90,22 @@ assets. Validate filter changes only against temporary trees; do not run the
 deployment script against a production document root as a test.
 Run history cleanup as the user whose data should be removed; set
 `SWIVAL_PROJECT_HOME` to select a different project.
+
+## Global Haskell tools
+
+On a host with an existing root-owned GHCup installation under `/opt/.ghcup`,
+use `sudo /usr/local/sbin/update-haskell --check` to check the stable latest
+versions. Run the same command without `--check` to update them. The updater
+uses `/var/lib/update-haskell` for its lock and temporary state,
+`/var/log/update-haskell.log` for its private log, and the `haskell-build`
+account for HLS source builds and executable probes.
+
+To update the updater itself, clone the scripts repository and run
+`sudo make install-debian` from its root. The default installation replaces
+`/usr/local/sbin/update-haskell` in place, so the existing VPS3 cron job
+uses the new version on its next run. Cron, logrotate, and the build account
+are configured by the host administrator. If uninstalling the command,
+disable its cron entry first.
 
 ## System maintenance
 
