@@ -1,0 +1,23 @@
+name: Bug report
+description: Report a non-sensitive problem with a script or installer.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue is public. [Report vulnerabilities privately](https://github.com/daviduhden/scripts/security/advisories/new).
+        Remove tokens, hostnames, personal data and credentials before posting.
+  - type: input
+    id: environment
+    attributes:
+      label: Script, revision and operating system
+      description: Include the interpreter version and installation method if relevant.
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Steps, expected behavior and actual result
+      description: Use synthetic data. Avoid raw logs and commands that change a live system.
+    validations:
+      required: true
