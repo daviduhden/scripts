@@ -1,0 +1,4 @@
+# These are first-party administration scripts, not Debian packaging files.
+debian/*.bash -linguist-vendored
+debian/*.pl -linguist-vendored
+debian/*.py -linguist-vendored

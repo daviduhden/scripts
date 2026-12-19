@@ -57,6 +57,9 @@ Invoke checkout-local build helpers with an explicit `./`
 path so the host command probe only checks commands resolved through PATH.
 The Linux workflow installs Ruff when the checkout contains Python sources;
 offline Perl tooling tests use mocked Ruff and temporary Python fixtures.
+GitHub Linguist treats top-level Debian packaging as vendored. Keep the
+first-party script overrides in `.gitattributes` so default CodeQL setup
+can discover the Python migration checker after a push.
 The tooling regression allows only the standalone Debian SimpleX Relay
 migration checker as a Python source in the repository.
 Exercise SQLite migration order and corruption with
