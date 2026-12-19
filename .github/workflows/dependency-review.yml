@@ -4,8 +4,10 @@ on:
   workflow_dispatch:
     inputs:
       pr:
-        description: Open pull request number
-        required: true
+        description: Open pull request number (leave empty for a main comparison)
+        type: string
+      base:
+        description: Full ancestor SHA to compare with main (leave empty for a PR)
         type: string
 
 permissions:
@@ -18,24 +20,34 @@ concurrency:
 
 jobs:
   review:
-    name: Review pull request dependencies
+    name: Review dependency changes
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Resolve the open pull request without checking out its code
+      - name: Resolve immutable revisions without checking out code
         id: revisions
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ inputs.pr }}
+          BASE: ${{ inputs.base }}
         run: |
-          [[ $PR =~ ^[1-9][0-9]*$ ]] || { echo "Expected a pull request number"; exit 1; }
-          data=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR")
-          base=$(jq -er 'select(.state == "open") | .base.sha' <<< "$data")
-          head=$(jq -er '.head.sha' <<< "$data")
+          if [[ -z $BASE && $PR =~ ^[1-9][0-9]*$ ]]; then
+            data=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR")
+            base=$(jq -er 'select(.state == "open") | .base.sha' <<< "$data")
+            head=$(jq -er '.head.sha' <<< "$data")
+          elif [[ -z $PR && $BASE =~ ^[0-9a-f]{40}$ ]]; then
+            base=$BASE
+            head=$GITHUB_SHA
+            status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$base...$head?per_page=1" --jq .status)
+            [[ $status == ahead ]] || { echo "Expected a strict ancestor of main"; exit 1; }
+          else
+            echo "Supply either an open PR number or a full base commit SHA"
+            exit 1
+          fi
           [[ $base =~ ^[0-9a-f]{40}$ && $head =~ ^[0-9a-f]{40}$ ]] || exit 1
-          echo "Reviewing PR #$PR ($base...$head)"
+          echo "Reviewing $base...$head"
           printf 'base=%s\nhead=%s\n' "$base" "$head" >> "$GITHUB_OUTPUT"
       - name: Check newly introduced dependencies for known vulnerabilities
         uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1

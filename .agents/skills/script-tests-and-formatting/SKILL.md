@@ -221,8 +221,10 @@ reflects project policy rather than yamllint defaults; this tree currently has
 no `.yamllint` configuration. Do not run the workflow to validate a pin.
 
 Keep Dependency Review on trusted `main` with read access to contents and
-pull requests. Resolve the PR through the API and pass immutable commits
-without checking out PR code. Keep CodeQL default setup separate from
+pull requests. Accept exactly one open PR number or a full ancestor SHA.
+For a main comparison, verify the dispatched SHA is ahead of the base
+through the compare API. Pass immutable commits without checking out
+either revision. Keep CodeQL default setup separate from
 versioned workflows. Review Dependabot PRs for matching SHA comments and
 update the pin table before merging. See [GitHub security](../../../docs/github-security.md).
 

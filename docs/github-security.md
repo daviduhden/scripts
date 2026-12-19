@@ -25,16 +25,25 @@
 
 ## Review a dependency change
 
-From the repository, replace 123 with the open PR number. After the workflow
-lands on `main`, a maintainer can run it from Actions or with GitHub CLI.
+Dispatch from `main` with exactly one input. For an open PR, replace 123
+with its number.
 
 ```sh
 gh workflow run dependency-review.yml --ref main -f pr=123
 ```
 
-The workflow reads PR metadata and compares the two commit IDs through
-GitHub's dependency graph. Check the logged IDs against the current PR and
-repeat after changes. It fails on new known vulnerabilities from low through
+For changes already on `main`, pass the full SHA before the changes.
+The workflow checks ancestry against the dispatched commit. For example,
+to review the latest commit after fetching the remote branch, run
+
+```sh
+git fetch origin main
+gh workflow run dependency-review.yml --ref main -f base="$(git rev-parse 'origin/main^')"
+```
+
+The workflow compares both revisions through GitHub's dependency graph
+without running their code. Check the logged IDs against the intended range
+and repeat after changes. It fails on new known vulnerabilities from low through
 critical in runtime, development and unknown scopes. It retries snapshot
 warnings. Treat missing data, inaccessible fork commits and persistent
 warnings as inconclusive. This manual result belongs to the dispatch ref.
