@@ -2,3 +2,18 @@
 /windows/test-format/tests/work/
 /windows/test-format/tests/results.json
 /windows/test-format/tests/self-check.json
+
+# Local environment overrides, private keys and service credentials
+.env
+.env.*
+!.env.example
+*.key
+key.pem
+*.p12
+*.pfx
+db-key
+links-key
+postgres-dsn
+smp-server.ini
+file-server.ini
+turnserver.conf
