@@ -16,6 +16,9 @@ concurrency:
 jobs:
   linux:
     name: Linux platform checks
+    defaults:
+      run:
+        shell: bash
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -70,7 +73,12 @@ jobs:
         if: always()
         run: |
           if [ -d "$RUNNER_TEMP/validation" ]; then
-            find "$RUNNER_TEMP/validation" -type f -name 'validate-*' -exec cat {} \;
+            # Treat diagnostic lines as text, even if they contain runner commands.
+            marker=$(cat /proc/sys/kernel/random/uuid)
+            echo "::stop-commands::$marker"
+            find "$RUNNER_TEMP/validation" -maxdepth 1 -regextype posix-extended -type f \
+              -regex '.*/validate-((shell|python|perl|make)-|manpages\.)[[:alnum:]]{6}' -exec cat {} +
+            printf '\n::%s::\n' "$marker"
           fi
 
   windows:
@@ -224,7 +232,7 @@ jobs:
     steps:
       - name: Install test tools in the disposable container
         run: |
-          apt-get update
+          apt-get -o APT::Update::Error-Mode=any update
           apt-get install -y --no-install-recommends git make curl ca-certificates file perl rsync jq
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -247,6 +255,7 @@ jobs:
         with:
           release: "8.0"
           copyback: false
+          disable-cache: true
           prepare: |
             pkg_add -I bash git rsync--
           run: |

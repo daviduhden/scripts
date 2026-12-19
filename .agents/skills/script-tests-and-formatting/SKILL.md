@@ -210,6 +210,7 @@ Workflow syntax and expression validation is static:
 
 ```sh
 actionlint .github/workflows/*.yml
+zizmor --offline .github/workflows
 ```
 
 Run `yamllint` only when a repository configuration exists, so the check
