@@ -316,6 +316,18 @@ fi
 case "$HOST_FAMILY" in
 debian | secureblue)
 	mkdir -p "$T/scripts"
+	cat >"$T/$HOST_FAMILY/bash-values.bash" <<'EOF'
+#!/bin/bash
+probe_env=(env -i "PATH=$PATH"
+	FIRST_SETTING=/opt SECOND_SETTING=1)
+((free < required * 1024 || inodes < 100000)) && echo low
+mapfile -t entries < <(printf "%s\n" one)
+readarray -t more < <(printf "%s\n" two)
+EOF
+	cat >"$T/$HOST_FAMILY/bash-values-bad.bash" <<'EOF'
+#!/bin/bash
+((free < required || force)) && definitely-not-a-real-command-xyz
+EOF
 	cat >"$T/$HOST_FAMILY/arithmetic-loop.bash" <<'EOF'
 #!/bin/bash
 for ((fixture_retry = 0; fixture_retry < 2; fixture_retry++)); do
@@ -390,6 +402,10 @@ if [ -n "$HOST_FAMILY" ]; then
 fi
 case "$HOST_FAMILY" in
 debian | secureblue)
+	assert_no_error "$HOST_FAMILY/bash-values.bash" "$out" \
+		"array values, arithmetic operands and Bash builtins are not external commands"
+	assert_error "$HOST_FAMILY/bash-values-bad.bash" "$out" \
+		"unknown commands after an arithmetic test are detected"
 	assert_no_error "$HOST_FAMILY/arithmetic-loop.bash" "$out" \
 		"arithmetic loop clauses are not commands"
 	assert_error "$HOST_FAMILY/arithmetic-loop-bad.bash" "$out" \

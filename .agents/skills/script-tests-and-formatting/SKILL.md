@@ -286,6 +286,9 @@ Makefiles whose generated `config.mk` is absent. On OpenBSD, `mbake` and
 - The correctness auditor uses a heuristic lexer. When a Bash loop header
   yields a bogus command candidate, test both the valid header and an
   unknown command in its body on the host family before changing the lexer.
+  Exercise arrays with values on the delimiter lines and arithmetic guards
+  followed by real commands. Keep Bash builtins scoped to Bash scripts so
+  the POSIX and OpenBSD probes still diagnose unsupported commands.
 - Reproduce missing-command findings on the CI job's host family. The
   non-host audit skips command probing. Keep shell assignments and arithmetic
   guards clear to the command extractor. Pipeline warnings must distinguish

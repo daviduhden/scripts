@@ -472,23 +472,11 @@ skip_hd == 1 {
     }
     next
 }
-in_array == 1 {
-    line = $0
-    sub(/^[[:space:]]*/, "", line)
-    if (line ~ /^\)[[:space:]]*(#.*)?$/) in_array = 0
-    next
-}
 {
     orig = $0
     line = $0
     sub(/^[[:space:]]*/, "", line)
     if (line ~ /^#/) next
-
-    # Multi-line array assignments contain values, not commands.
-    if (line ~ /^[A-Za-z_][A-Za-z0-9_]*\+?=\([[:space:]]*$/) {
-        in_array = 1
-        next
-    }
 
     # Body of a multi-line single-quoted string (e.g. an awk
     # program embedded in the script).
@@ -534,6 +522,17 @@ in_array == 1 {
         sub(/'.*$/, "QQUOTED", line)
     }
 
+    # Array values may share lines with either delimiter. Preserve any
+    # statement following the closing parenthesis.
+    if (in_array) {
+        if (!sub(/^[^()]*\)/, "", line)) next
+        in_array = 0
+    }
+    if (line ~ /^[A-Za-z_][A-Za-z0-9_]*\+?=\([^()]*$/) {
+        in_array = 1
+        next
+    }
+
     # Case labels ("pat | pat) command") contain '|' alternatives
     # that would otherwise be split as pipeline separators, so drop
     # the pattern list up to the first ')'. Function definitions
@@ -557,6 +556,10 @@ in_array == 1 {
     # comparison operators. Keep an inline loop body for command scanning.
     if (sub(/^for[[:space:]]+\(\([^;]*;[^;]*;[^;]*\)\)[[:space:]]*(;|$)/, "", line))
         sub(/^[[:space:]]*do([[:space:]]+|$)/, "", line)
+
+    # Comparisons and logical operators inside simple arithmetic tests
+    # do not start commands. Leave surrounding control operators intact.
+    gsub(/\(\([^();]*\)\)/, "QQUOTED", line)
 
     # Remove redirect targets (> file, >>file, 2>/dev/null, ...).
     while (sub(/>[[:space:]]*[^[:space:];|&<>]*/, "", line)) {
@@ -767,6 +770,9 @@ scan_one() {
 	printf '%s\n' "$commands" | while IFS= read -r c; do
 		[ -n "$c" ] || continue
 		[ "$c" = "QQUOTED" ] && continue
+		case "$lang:$c" in
+		bash:mapfile | bash:readarray) continue ;;
+		esac
 		case " $KEYWORDS " in
 		*" $c "*) continue ;;
 		esac
