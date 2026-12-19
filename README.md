@@ -2,6 +2,9 @@
 
 Shell, Perl, and PowerShell utilities for system administration and maintenance across multiple operating systems.
 
+[Report vulnerabilities privately](https://github.com/daviduhden/scripts/security/advisories/new).
+See the [security policy](SECURITY.md) before sharing logs or examples.
+
 ## Structure
 
 ```

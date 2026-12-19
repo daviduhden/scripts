@@ -1,5 +1,9 @@
 # Contributing
 
+Use the [security policy](SECURITY.md) to [report vulnerabilities privately](https://github.com/daviduhden/scripts/security/advisories/new).
+Use public issues for ordinary bugs and requests. Redact sensitive details
+from examples, test fixtures and logs.
+
 All contributions are welcome, including those created or assisted by artificial intelligence (AI).
 
 **The use of AI is explicitly permitted**, without any requirement to disclose its use.
