@@ -217,11 +217,18 @@ Run `yamllint` only when a repository configuration exists, so the check
 reflects project policy rather than yamllint defaults; this tree currently has
 no `.yamllint` configuration. Do not run the workflow to validate a pin.
 
-Current platform CI pins:
+Keep Dependency Review on trusted `main` with read access to contents and
+pull requests. Resolve the PR through the API and pass immutable commits
+without checking out PR code. Keep CodeQL default setup separate from
+versioned workflows. Review Dependabot PRs for matching SHA comments and
+update the pin table before merging. See [GitHub security](../../../docs/github-security.md).
+
+Current CI pins:
 
 | Dependency | Pin | Notes |
 | --- | --- | --- |
 | `actions/checkout` | `v7.0.1` | `3d3c42e5aac5ba805825da76410c181273ba90b1` |
+| `actions/dependency-review-action` | `v5.0.1` | `bbc44d14a204704ccc493733616cd1e93a0321ec` |
 | `vmactions/openbsd-vm` | `v1.4.9` | `f1ca8bc8ecc5b6ef7218e5b914836e067e1546d3` |
 | `PSScriptAnalyzer` | `1.25.0` | Latest stable release |
 | OpenBSD VM | `8.0` | Current stable release |

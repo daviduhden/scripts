@@ -1,0 +1,50 @@
+name: Dependency Review
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Open pull request number
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  pull-requests: read  # Resolve the current base and head of the requested PR.
+
+concurrency:
+  group: dependency-review-${{ github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    name: Review pull request dependencies
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Resolve the open pull request without checking out its code
+        id: revisions
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr }}
+        run: |
+          [[ $PR =~ ^[1-9][0-9]*$ ]] || { echo "Expected a pull request number"; exit 1; }
+          data=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR")
+          base=$(jq -er 'select(.state == "open") | .base.sha' <<< "$data")
+          head=$(jq -er '.head.sha' <<< "$data")
+          [[ $base =~ ^[0-9a-f]{40}$ && $head =~ ^[0-9a-f]{40}$ ]] || exit 1
+          echo "Reviewing PR #$PR ($base...$head)"
+          printf 'base=%s\nhead=%s\n' "$base" "$head" >> "$GITHUB_OUTPUT"
+      - name: Check newly introduced dependencies for known vulnerabilities
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          base-ref: ${{ steps.revisions.outputs.base }}
+          head-ref: ${{ steps.revisions.outputs.head }}
+          fail-on-scopes: runtime, development, unknown
+          fail-on-severity: low
+          retry-on-snapshot-warnings: true
+          show-patched-versions: true
+          license-check: false
+          show-openssf-scorecard: false

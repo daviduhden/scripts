@@ -255,8 +255,10 @@ Use that flag only for trusted Makefiles: parsing a Makefile can execute shell
 commands even with `-n`. Likewise, `perl -c` executes compile-time blocks and
 loads modules; these source validators assume trusted input.
 
-GitHub Actions workflows run only by manual dispatch. Use the Actions tab
-to start Agent Knowledge Validation or Platform Validation. Dispatches run
+Workflows in this checkout run only by manual dispatch. Use the Actions tab
+to start Agent Knowledge Validation, Platform Validation or
+[Dependency Review](docs/github-security.md). GitHub manages CodeQL
+default setup separately. Dispatches run
 independently. Supply `base` to Agent Knowledge Validation for a revision
 comparison in addition to the checkout and contract checks. The platform
 workflow runs isolated checks on Ubuntu, a Debian 13 container, Windows Server
