@@ -77,6 +77,36 @@ snapshots from a real resolved build tied to its source and target. The
 graph export cannot certify an installed host. There is no artifact
 publishing job that needs OIDC, attestations or signing permissions.
 
+## Review downloads outside the dependency graph
+
+For each changed download, trace the upstream owner, revision, redirects,
+verification step and first use of the payload. Check that replacement
+and privileged execution happen only after the expected checks. Record
+any remaining trust in mutable upstream content in the review.
+
+| Path | What to check |
+| --- | --- |
+| [Argon One](../debian/update-argon-one-v3.bash) | Both scripts must pass preparation. Review pinned SHA-256 values independently and keep the explicit upstream trust override opt-in. |
+| [Global Haskell tools](../debian/update-haskell.bash) | Check GHCup verification and the unprivileged HLS build. Stable latest tags can change between runs. |
+| [Arti service](../secureblue/install-arti-service.bash) | Review downloaded TOML including the fallback to upstream main. Unit validation does not authenticate the configuration. |
+| [Platform Validation](../.github/workflows/platform-validation.yml) | Compare the Debian manifest and ShellCheck archive against their published digests. Review package sources and installer versions separately. |
+
+Before adding another code scanner, check its native SARIF output against
+GitHub's supported SARIF 2.1.0 subset. Compare findings with existing
+diagnostics and verify stable paths and fingerprints across two revisions.
+Use a distinct category per tool and scope any upload permission to the
+publishing job. Avoid converting ordinary formatting diagnostics into alerts.
+
+## Release tags
+
+For a future release, use `vMAJOR.MINOR.PATCH` matching [VERSION](../VERSION)
+and the [changelog](../CHANGELOG.md). Before the first release, review the
+tag ruleset preview for `v*.*.*`, which is a glob and can match more than
+numeric versions. Keep backup tags outside this pattern. Allow creation,
+restrict updates and deletions, and publish corrections under a new tag.
+Verify the intended commit and its signature before tagging. Reassess
+artifact attestations when a workflow starts producing release assets.
+
 ## Repository settings
 
 Review these controls after ownership or policy changes. Only an authorized
@@ -86,9 +116,13 @@ administrator should apply changes. The commands below target this repository.
   alerts and security updates, private vulnerability reporting, secret
   scanning and push protection. Enable any missing control available to the
   repository. Test the private reporting link while signed in without
-  submitting a report.
+  submitting a report. Review generic secret patterns for private keys and
+  connection strings where available. Assess false positives on synthetic
+  fixtures. Review provider data sharing before enabling validity checks.
 - Under **CodeQL analysis → Default → Edit**, retain Actions and select Python
-  for `debian/simplex-relay-check.py` if offered. Save and verify both language
+  for `debian/simplex-relay-check.py`. If Python is missing, verify the
+  [Linguist overrides](../.gitattributes) and wait for Python to appear in
+  `gh api repos/daviduhden/scripts/languages`. Save and verify both language
   categories under code scanning. GitHub manages the triggers. Avoid an
   advanced CodeQL workflow while default setup is active. ShellCheck,
   Perl::Critic, Ruff, native syntax checks and PSScriptAnalyzer provide
