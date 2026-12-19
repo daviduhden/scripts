@@ -67,3 +67,70 @@ lockfile describes these per-host resolutions. Only submit dependency
 snapshots from a real resolved build tied to its source and target. The
 graph export cannot certify an installed host. There is no artifact
 publishing job that needs OIDC, attestations or signing permissions.
+
+## Repository settings
+
+Review these controls after ownership or policy changes. Only an authorized
+administrator should apply changes. The commands below target this repository.
+
+- In **Settings → Advanced Security**, check dependency graph, Dependabot
+  alerts and security updates, private vulnerability reporting, secret
+  scanning and push protection. Enable any missing control available to the
+  repository. Test the private reporting link while signed in without
+  submitting a report.
+- Under **CodeQL analysis → Default → Edit**, retain Actions and select Python
+  for `debian/simplex-relay-check.py` if offered. Save and verify both language
+  categories under code scanning. GitHub manages the triggers. Avoid an
+  advanced CodeQL workflow while default setup is active. ShellCheck,
+  Perl::Critic, Ruff, native syntax checks and PSScriptAnalyzer provide
+  separate diagnostics in Platform Validation. They do not provide equivalent
+  security coverage for shell, Perl, batch or PowerShell.
+- In **Settings → Actions → General**, select read-only workflow permissions,
+  keep PR approval by Actions disabled, require full commit SHAs for actions
+  and require approval for all outside contributors on fork PRs. Review
+  existing GitHub-managed workflows before restricting action providers.
+  Dispatch platform and agent checks only on reviewed code. They execute
+  repository scripts. Approval and read-only tokens cannot isolate hostile
+  code on a runner.
+- In **Settings → Rules → Rulesets → New branch ruleset**, target the default
+  branch, select **Restrict deletions** and **Block force pushes**, review
+  bypass access and set enforcement to **Active**. Verify normal updates
+  remain possible. Avoid mandatory independent approvals for a sole
+  maintainer. Check signing and recovery on every publishing client before
+  requiring signed commits. Once release tag naming is defined, create a tag
+  ruleset matching only that pattern and restrict updates and deletions.
+  Reserve a protected deployment environment for a future publishing job.
+
+The following read-only checks show the effective repository settings.
+
+```sh
+repo=repos/daviduhden/scripts
+gh api "$repo/private-vulnerability-reporting"
+gh api -i "$repo/vulnerability-alerts" # HTTP 204 indicates enabled alerts
+gh api "$repo/automated-security-fixes"
+gh api "$repo" --jq .security_and_analysis
+gh api "$repo/code-scanning/default-setup"
+gh api "$repo/actions/permissions"
+gh api "$repo/actions/permissions/workflow"
+gh api "$repo/actions/permissions/fork-pr-contributor-approval"
+gh api "$repo/rulesets"
+gh api "$repo/branches/main" --jq .protected
+```
+
+These **write commands** are independent administrative options for the
+current public repository with Actions enabled and CodeQL default setup.
+Check the settings above first. Review each change and verify it afterward.
+
+```sh
+repo=repos/daviduhden/scripts
+gh api -X PUT "$repo/actions/permissions/workflow" -f default_workflow_permissions=read -F can_approve_pull_request_reviews=false
+gh api -X PUT "$repo/actions/permissions" -F enabled=true -F sha_pinning_required=true
+gh api -X PUT "$repo/actions/permissions/fork-pr-contributor-approval" -f approval_policy=all_external_contributors
+gh api -X PATCH "$repo/code-scanning/default-setup" -f 'languages[]=actions' -f 'languages[]=python'
+```
+
+Keep service credentials and environment files outside the checkout.
+Use synthetic fixtures and never print tokens, environment dumps or
+credential-bearing URLs. Ignored files can still be force-added. Push
+protection covers supported patterns only. If a secret leaks, revoke it,
+replace it at the service and investigate usage before resolving the alert.
