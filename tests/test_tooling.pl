@@ -671,6 +671,73 @@ subtest 'shell install restores attribute after copy failure' => sub {
     );
 };
 
+subtest 'installed shell migrates Linuxbrew mbake once' => sub {
+    my $bash = find_command('bash');
+    plan skip_all => 'Linux with Bash and system Python required'
+      unless is_linux() && $bash && -x '/usr/bin/python3';
+    my $stage   = new_tempdir('shell-pipx-');
+    my %options = (
+        cwd     => $REPO,
+        env     => env_with( HOME => $stage ),
+        timeout => 30,
+    );
+    my $install = run_command(
+        %options,
+        cmd => [
+            find_command('make'), 'install-shell',
+            "DESTDIR=$stage",     'BASH_CONF_DST_DIR=/shell'
+        ],
+    );
+    is( $install->{returncode}, 0, 'shell helpers staged' ) or return;
+    my $probe = <<'BASH';
+set -eu
+unset PIPX_DEFAULT_PYTHON
+venv_root="$HOME/custom venvs"
+link="$venv_root/mbake/bin/python"
+mkdir -p "${link%/*}"
+sysupgrade() { :; }
+update-krohnkite() { :; }
+update-arti-oniux() { :; }
+update-lyrebird() { :; }
+update-xd-torrent() { :; }
+update-perl-modules() { :; }
+pipx() {
+    case "$*" in
+        'environment --value PIPX_LOCAL_VENVS') echo "$venv_root" ;;
+        'reinstall mbake --python /usr/bin/python3')
+            echo reinstall >> "$HOME/calls"
+            if [[ ${fail:-} ]]; then return 42; fi
+            ln -sfn /usr/bin/python3 "$link" ;;
+        upgrade-all) echo upgrade >> "$HOME/calls" ;;
+        *) return 99 ;;
+    esac
+}
+source "$HOME/shell/aliases.bash"
+source "$HOME/shell/environment.bash"
+[[ $PIPX_DEFAULT_PYTHON == /usr/bin/python3 ]]
+sysupgrade-all
+ln -s /var/home/linuxbrew/.linuxbrew/opt/python/bin/python3 "$link"
+sysupgrade-all
+sysupgrade-all
+ln -sfn /home/linuxbrew/.linuxbrew/opt/python/bin/python3 "$link"
+fail=1
+if sysupgrade-all; then exit 1; else [[ $? == 42 ]]; fi
+export PIPX_DEFAULT_PYTHON=/custom/python
+source "$HOME/shell/environment.bash"
+[[ $PIPX_DEFAULT_PYTHON == /custom/python ]]
+sysupgrade-all
+BASH
+    my $result =
+      run_command( %options, cmd => [ $bash, '--norc', '-c', $probe ], );
+    is( $result->{returncode}, 0, 'upgrade propagates migration errors' )
+      or diag $result->{stdout} . $result->{stderr};
+    is_deeply(
+        [ split /\n/, slurp("$stage/calls") ],
+        [qw(upgrade reinstall upgrade upgrade reinstall upgrade)],
+        'only Linuxbrew mbake with system default triggers reinstall'
+    );
+};
+
 subtest 'shell staging skips attributes and protects local edits' => sub {
     my $stage = new_tempdir('shell-stage-');
     my $make  = find_command('make');

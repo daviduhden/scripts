@@ -80,6 +80,24 @@ alias wget='wget -c'
 # Functions
 # ==================================================
 
+# Changing pipx's default leaves existing virtual environments untouched.
+_sysupgrade_pipx() {
+	local venvs interpreter
+	if [[ ${PIPX_DEFAULT_PYTHON:-} == /usr/bin/python3 && -x /usr/bin/python3 ]]; then
+		venvs=$(pipx environment --value PIPX_LOCAL_VENVS) || return
+		if [[ -n $venvs && -L $venvs/mbake/bin/python ]]; then
+			# A Homebrew upgrade may already have removed the old target.
+			interpreter=$(readlink -m -- "$venvs/mbake/bin/python") || return
+			case $interpreter in
+			/home/linuxbrew/.linuxbrew/* | /var/home/linuxbrew/.linuxbrew/*)
+				pipx reinstall mbake --python /usr/bin/python3 || return
+				;;
+			esac
+		fi
+	fi
+	pipx upgrade-all
+}
+
 # Full system upgrade helper. It runs the SecureBlue maintenance helpers in
 # order and then upgrades pipx packages. A sysupgrade failure is recorded but
 # the remaining updates still run; a failure in the chain stops the chain.
@@ -101,7 +119,7 @@ sysupgrade-all() {
 		update-lyrebird &&
 		update-xd-torrent --skip-service-and-user-setup &&
 		update-perl-modules &&
-		pipx upgrade-all ||
+		_sysupgrade_pipx ||
 		remaining_rc=$?
 
 	if ((sysupgrade_rc != 0)); then

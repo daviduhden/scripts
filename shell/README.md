@@ -47,4 +47,10 @@ When available, `environment.bash` defaults `PIPX_DEFAULT_PYTHON` to
 `/usr/bin/python3` so new pipx environments avoid the shared Linuxbrew
 interpreter. An explicit nonempty setting takes precedence.
 
+After `make install-shell`, open a new Bash session and run `sysupgrade-all`.
+With the system default above, the pipx step first runs
+`pipx reinstall mbake --python /usr/bin/python3` if the existing mbake
+environment still links to Linuxbrew Python. A failed reinstall stops
+the pipx step. Loading the shell files alone never reinstalls packages.
+
 The `extract` function selects an archive tool based on the filename extension.

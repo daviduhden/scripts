@@ -39,7 +39,10 @@ GNU options, paths, privilege tools, and service commands. Do not add `sudo`,
 Interactive Bash environment settings belong in `shell/environment.bash`. Keep
 terminal-dependent settings independent of Homebrew availability.
 Preserve explicit pipx interpreter choices. Changing `PIPX_DEFAULT_PYTHON`
-only affects new environments.
+only affects new environments. Keep the Linuxbrew mbake migration in
+`sysupgrade-all`, before `pipx upgrade-all`, and query `PIPX_LOCAL_VENVS`
+through pipx so custom locations work. Never run package operations while
+sourcing shell files or installing them.
 
 ## Procedure
 
