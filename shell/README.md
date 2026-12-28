@@ -43,4 +43,8 @@ blocks. `claude-yolo` selects Claude Code's `bypassPermissions` mode.
 
 `sysupgrade-all` calls the maintenance helpers documented in
 [../secureblue/README.md](../secureblue/README.md), followed by `pipx upgrade-all`.
+When available, `environment.bash` defaults `PIPX_DEFAULT_PYTHON` to
+`/usr/bin/python3` so new pipx environments avoid the shared Linuxbrew
+interpreter. An explicit nonempty setting takes precedence.
+
 The `extract` function selects an archive tool based on the filename extension.

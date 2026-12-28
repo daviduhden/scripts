@@ -22,6 +22,11 @@ if [ -x /home/linuxbrew/.linuxbrew/bin/brew ]; then
 	export PATH="$HOMEBREW_PREFIX/opt/openssh/bin:$HOMEBREW_PREFIX/opt/gnupg/bin:$HOMEBREW_PREFIX/opt/git/bin:$PATH"
 fi
 
+# Shared Linuxbrew Python can belong to another account, which pipx rejects.
+if [[ -z ${PIPX_DEFAULT_PYTHON:-} && -x /usr/bin/python3 ]]; then
+	export PIPX_DEFAULT_PYTHON=/usr/bin/python3
+fi
+
 # Point pinentry at this shell's terminal, even when Homebrew is absent.
 if [ -t 0 ]; then
 	GPG_TTY="$(tty)"
