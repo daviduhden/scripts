@@ -13,6 +13,7 @@ use Digest::SHA        qw(sha256_hex);
 use File::Path         qw(make_path);
 use FindBin            qw($Bin);
 use IO::Compress::Gzip ();
+use IO::Compress::Zip  ();
 use JSON::PP;
 use lib $Bin;
 use Test::More;
@@ -165,6 +166,48 @@ subtest 'SimpleXMQ uses numeric tags from every release page' => sub {
     $result = run_command( cmd => [ @cmd, '--', @pages ] );
     isnt( $result->{returncode}, 0,
         'an invalid later page prevents selection' );
+};
+
+subtest 'release ZIP comparison checks one complete executable' => sub {
+    my $root  = new_tempdir('release-compare-');
+    my $entry = 'tool-linux-x64/tool';
+    my $value = "fixture\0" x 9000;
+    my $file  = write_file( "$root/local", $value );
+    my $path  = "$root/archive.zip";
+    my @cmd   = (
+        $^X, "$ROOT/scripts/release-verify.pl",
+        'zip-compare-entry', $path, $file, $entry
+    );
+    my $zip = IO::Compress::Zip->new( $path, Name => $entry )
+      or die "cannot open ZIP fixture";
+    $zip->print($value)                 or die "cannot write ZIP fixture";
+    $zip->newStream( Name => 'README' ) or die "cannot add second entry";
+    $zip->print('note')                 or die "cannot write second entry";
+    $zip->close                         or die "cannot close ZIP fixture";
+    my $limit = length($value) + 4;
+    is( run_command( cmd => [ @cmd, $limit ] )->{returncode},
+        0, 'matching bytes across read boundaries' );
+    isnt( run_command( cmd => [ @cmd, $limit - 1 ] )->{returncode},
+        0, 'the expansion limit includes other members' );
+    my @absent = @cmd;
+    $absent[-1] = 'tool-linux-arm64/tool';
+    isnt( run_command( cmd => [ @absent, $limit ] )->{returncode},
+        0, 'missing file rejected' );
+
+    for my $bad ( 'other', $value . 'x', 'x' . substr( $value, 1 ) ) {
+        write_file( $file, $bad );
+        isnt( run_command( cmd => [ @cmd, $limit + 1 ] )->{returncode},
+            0, 'different file rejected' );
+    }
+    write_file( $file, $value );
+    $zip = IO::Compress::Zip->new( $path, Name => $entry )
+      or die "cannot open second ZIP fixture";
+    $zip->print($value)               or die "cannot write first copy";
+    $zip->newStream( Name => $entry ) or die "cannot add duplicate";
+    $zip->print($value)               or die "cannot write duplicate";
+    $zip->close or die "cannot close duplicate ZIP fixture";
+    isnt( run_command( cmd => [ @cmd, $limit * 2 ] )->{returncode},
+        0, 'duplicate member rejected' );
 };
 
 subtest 'release helper handles USTAR paths and enforces byte limits' => sub {

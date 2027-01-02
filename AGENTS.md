@@ -212,6 +212,9 @@ Keep the guard retryable across an interrupted package installation.
   examples are `scripts/release-verify.pl`, `debian/bootargs.pl`,
   `secureblue/xerj-config.pl`, and `openbsd/rename-link.pl`. Test doubles that
   must be Perl programs belong in `tests/fixtures/`, not in a heredoc.
+- Compare ZIP release entries with private, staged files using
+  `release-verify zip-compare-entry`. Limit the entire stream and require
+  a single match. Never extract paths from a ZIP into an installation.
 - Do not write predictable temporary or log paths under `/tmp`; use
   `mktemp`, `umask 077`, and a cleanup trap where appropriate.
 

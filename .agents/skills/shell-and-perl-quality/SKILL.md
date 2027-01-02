@@ -212,6 +212,9 @@ Measure representative archive scratch space, RSS and elapsed time using
 the synthetic CI profile. The bounded gzip reader feeds Archive::Tar via a
 pipe. Drain past the tar end marker so gzip trailer integrity and expansion
 limits are checked, and reap the worker before accepting extracted output.
+For ZIP comparisons use the existing Perl helper. Drain all entries under
+one byte budget and check exactly one named member against the entire
+staged file, without interpreting paths or running downloaded programs.
 
 For portable rename groups, use no-replace operations for forward moves
 and rollback. POSIX `link` may follow a symbolic-link source on some systems.

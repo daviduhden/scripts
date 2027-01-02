@@ -12,6 +12,7 @@
 #   release-verify.pl json-validate
 #   release-verify.pl tar-extract-all ARCHIVE DEST ROOT LIMIT
 #   release-verify.pl tar-extract-entry ARCHIVE DEST ENTRY LIMIT
+#   release-verify.pl zip-compare-entry ARCHIVE FILE ENTRY LIMIT
 #   release-verify.pl rename SOURCE DESTINATION
 #
 # See the LICENSE file at the top of the project tree for copyright
@@ -34,7 +35,8 @@ sub usage {
 Usage: release-verify.pl <command> [arguments]
 
 Commands: json-tag, json-asset-url, json-asset-digest, json-file-digest,
-json-simplexmq-release, json-validate, tar-extract-all, tar-extract-entry, rename
+json-simplexmq-release, json-validate, tar-extract-all, tar-extract-entry,
+zip-compare-entry, rename
 EOF
     exit 2;
 }
@@ -334,6 +336,61 @@ sub extract_entry {
     return 1;
 }
 
+# Compare the published ZIP member directly with the staged npm executable.
+# Never use names from a ZIP as filesystem paths or write a second executable.
+sub compare_zip_entry {
+    my ( $archive, $file, $name, $limit ) = @_;
+    usage()
+      unless @_ == 4 && length $name && $limit =~ /\A[0-9]+\z/ && $limit > 0;
+    require IO::Uncompress::Unzip;
+    my $length = -s $file;
+    die "invalid comparison file\n"
+      unless defined $length && $length > 0 && $length <= $limit && -f _;
+    my $compressed = -s $archive;
+    die "invalid ZIP size\n"
+      unless defined $compressed
+      && $compressed > 0
+      && $compressed <= $limit + 65536
+      && -f _;
+    open my $expected, '<:raw', $file or die "cannot read staged file: $!\n";
+    my $zip = IO::Uncompress::Unzip->new(
+        $archive,
+        Strict      => 1,
+        Transparent => 0,
+        MultiStream => 0,
+    ) or die "cannot open release ZIP\n";
+    my ( $count, $total, $found, $matched ) = ( 0, 0, 0, 0 );
+    my $status = 1;
+
+    while ( $status > 0 ) {
+        die "too many ZIP entries\n" if ++$count > 128;
+        my $selected = ( $zip->getHeaderInfo()->{Name} // '' ) eq $name;
+        if ($selected) {
+            die "duplicate ZIP member\n" if $found;
+            $found = 1;
+        }
+        while (1) {
+            my $size = $zip->read( my $data, 64 * 1024 );
+            die "invalid ZIP stream\n" if !defined $size || $size < 0;
+            last unless $size;
+            $total += $size;
+            die "ZIP exceeds expansion limit\n" if $total > $limit;
+            next unless $selected;
+            my $read = read $expected, my $chunk, $size;
+            die "release contents differ\n"
+              unless defined $read && $read == $size && $chunk eq $data;
+            $matched += $size;
+        }
+        $status = $zip->nextStream();
+        die "invalid ZIP member\n" if !defined $status || $status < 0;
+    }
+    $zip->close     or die "cannot close release ZIP\n";
+    close $expected or die "cannot close comparison file: $!\n";
+    die "missing or incomplete ZIP member\n"
+      unless $found == 1 && $matched == $length;
+    return 1;
+}
+
 sub rename_path {
     my ( $source, $destination ) = @_;
     usage() unless defined $source && defined $destination;
@@ -364,6 +421,9 @@ elsif ( $command eq 'tar-extract-all' ) {
 }
 elsif ( $command eq 'tar-extract-entry' ) {
     extract_entry(@ARGV);
+}
+elsif ( $command eq 'zip-compare-entry' ) {
+    compare_zip_entry(@ARGV);
 }
 elsif ( $command eq 'rename' ) {
     rename_path(@ARGV);
