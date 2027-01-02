@@ -49,7 +49,8 @@ unused_build_identity() {
 }
 
 cleanup_isolated_build() {
-	[[ $BUILD_TASK =~ ^/(run|var/tmp)/sourcebuild_[[:alnum:]]{12}$ ]] || return 1
+	local task_pattern='^/(run|var/tmp)/sourcebuild_[[:alnum:]]{12}$'
+	[[ $BUILD_TASK =~ $task_pattern ]] || return 1
 	if [[ ${BUILD_DIR:-} == /var/cache/private/"${BUILD_TASK##*/}" ]]; then
 		local link=/var/cache/${BUILD_DIR##*/}
 		if [[ -L $link && $(readlink -e -- "$link") == "$BUILD_DIR" ]]; then
