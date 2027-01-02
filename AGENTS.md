@@ -322,6 +322,10 @@ pwsh -NoProfile -File .\windows\test-format\tests\run-tests.ps1
   use verified commit hashes; updating them requires
   checking the upstream repository/ref. Do not claim a platform was tested
   until that job actually ran successfully.
+- The optional `compare_releases` job on `main` compares public release
+  files in a private runner directory. Use no installation, credentials
+  or version probes in that job. Keep network access out of the offline
+  regression suite.
 - Reserve `tests/test_isolated_build.bash` for the separate GitHub-hosted
   Ubuntu VM in Platform Validation. The supervisor needs system manager
   access. Run synthetic workers as dynamic users with private networking

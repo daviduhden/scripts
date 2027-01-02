@@ -235,6 +235,11 @@ either revision. Keep CodeQL default setup separate from
 versioned workflows. Review Dependabot PRs for matching SHA comments and
 update the pin table before merging. See [GitHub security](../../../docs/github-security.md).
 
+The optional `compare_releases` input on Platform Validation exercises
+the Debian npm and GitHub comparison on `main`. Keep the network check
+separate from `make test`. Use an unprivileged hosted runner, discard each
+download after comparison and never install or run the staged files.
+
 Current CI pins:
 
 | Dependency | Pin | Notes |

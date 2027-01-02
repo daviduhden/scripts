@@ -4,6 +4,11 @@ on:
   # Manual only: platform checks are not run on pushes, pull requests, or a
   # schedule. Start them from the Actions tab or with `gh workflow run`.
   workflow_dispatch:
+    inputs:
+      compare_releases:
+        description: Compare public npm and GitHub release files without running them
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -80,6 +85,39 @@ jobs:
               -regex '.*/validate-((shell|python|perl|make)-|manpages\.)[[:alnum:]]{6}' -exec cat {} +
             printf '\n::%s::\n' "$marker"
           fi
+
+  compare-releases:
+    name: Compare release files from both channels
+    if: inputs.compare_releases && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/update-ai-clis-linux.bash
+            /scripts/release-verify.pl
+      - name: Check release metadata and compare staged files
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ $RUNNER_ENVIRONMENT == github-hosted && $EUID != 0 ]]
+          umask 077
+          source scripts/update-ai-clis-linux.bash
+          RELEASE_HELPER=$PWD/scripts/release-verify.pl
+          for tool in opencode bun; do
+            latest_debian "$tool"
+            for variant in linux-x64 linux-x64-baseline linux-arm64; do
+              (
+                WORK_DIR=$(mktemp -d "$RUNNER_TEMP/compare.XXXXXXXX")
+                trap cleanup EXIT
+                stage_npm_release "$tool" "$variant" "$WORK_DIR/staged"
+                printf '%s %s %s matched\n' "$tool" "$LATEST" "$variant"
+              )
+            done
+          done
 
   isolated-build:
     name: Transient build isolation
