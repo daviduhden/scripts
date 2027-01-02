@@ -532,7 +532,9 @@ update refreshes Debian package metadata before installing its prerequisites.
 
 OpenCode, Codex, Copilot and Swival use `/usr/local/bin` launchers for
 releases under the root-owned `/usr/local/lib/scripts-ai-clis`; no user
-profile is modified. The updater queries Anthropic's signed
+profile is modified. Bun and OpenCode installations require matching
+executables from signed npm archives and the corresponding GitHub release.
+The updater queries Anthropic's signed
 stable APT index in a temporary directory. Crush and Claude Code install under
 `/usr/bin`. For a version managed by a different package channel, the
 updater reports the existing path. See the [agent matrix and PATH

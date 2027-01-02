@@ -135,6 +135,16 @@ An already current Swival release keeps its existing tool environment.
 Compatible Python packages are resolved when the environment is first
 installed or replaced for a Swival update.
 
+On Debian, the updater checks the npm registry signature and archive
+integrity for Bun and OpenCode. It also checks the digest of the publisher's
+GitHub release for the same version and CPU variant. The programs from
+the two archives must match byte for byte before the updater runs a
+version check on the new file or replaces the launcher. Allow for a second
+download and temporary storage. If one channel is unavailable or the
+files differ, the current installation stays in place. Check the upstream
+release before retrying. Both channels still depend on the publisher's
+build process. `--check` only reports available versions.
+
 Debian uses APT for TLS certificates and curl, jq for GitHub metadata,
 OpenSSL for the npm registry signature, Cosign for Codex and Crush, and
 Perl for bounded archive extraction. On SecureBlue, Homebrew manages

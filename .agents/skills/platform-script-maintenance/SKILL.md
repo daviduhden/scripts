@@ -246,6 +246,10 @@ tool is missing, report the check as skipped rather than passed.
   available dependencies (uv for Swival). Keep the helper in both installer
   lists and keep the installed-name and checkout-relative lookup working.
   Verify every selected executable before recording a successful result.
+  For Debian Bun and OpenCode keep both distribution checks mandatory.
+  Use the registry signature and integrity value, then require identical
+  bytes from the matching GitHub tag and digest-checked release asset.
+  Check the baseline variant separately from the other x64 builds.
   Cover selectors with a hyphen in Bash associative maps after formatting.
   Keep the managed PATH directories user-owned or administrator-controlled,
   and check which executable a new session resolves before claiming it is

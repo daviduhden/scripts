@@ -53,6 +53,9 @@ this integration for either target.
 Debian and SecureBlue install `update-ai-clis` together with its private
 `update-ai-clis-linux` entry point. Debian installs agents globally (wrapper
 re-execs via `sudo`; `/usr/local/bin` plus `/usr/local/lib/scripts-ai-clis`).
+Check Debian Bun and OpenCode against both the signed npm tarball and
+the GitHub release for the same stable version and platform before any
+version probe of the staged file or change to the launcher.
 SecureBlue prefers official Homebrew formulae/casks and publisher taps for
 agents and dependencies; tools without an official Homebrew package, such as
 Swival, stay in the invoking user's `~/.local` tree. Windows installs agents

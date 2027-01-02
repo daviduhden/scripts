@@ -59,6 +59,20 @@ sub executable {
     chmod 0755, $path or die "cannot chmod $path: $!";
 }
 
+subtest 'npm installation requires a matching publisher release' => sub {
+    plan skip_all => 'jq is required' unless find_command('jq');
+    for my $value ( 'fixture', 'changed' ) {
+        my $root = sandbox();
+        my $run  = run_updater( $root, { PUBLISHER_DATA => $value },
+            '--test-release-match' );
+        is(
+            $run->{returncode},
+            $value eq 'fixture' ? 0 : 1,
+            "compare $value bytes before activation"
+        );
+    }
+};
+
 subtest 'invalid selectors are rejected before processing any target' => sub {
     my $root = sandbox();
     my $run  = run_updater( $root, {}, 'codex', 'unknown-agent' );

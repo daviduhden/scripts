@@ -11,6 +11,30 @@ release_helper=${1%/*}/release-verify.pl
 export DAEMON_FIXTURE="${BASH_SOURCE[0]%/*}/mock-ai-cli-daemon.bash"
 shift
 
+if [[ ${1:-} == --test-release-match ]]; then
+	WORK_DIR=$FIXTURE_ROOT
+	LATEST=2.3.4
+	signed_npm_archive() {
+		[[ $1 == opencode && $2 == @opencode/cli-linux-x64-baseline ]]
+	}
+	fetch() {
+		[[ $1 == https://api.github.com/repos/anomalyco/opencode/releases/tags/v2.3.4 ]] || return 1
+		printf '%s\n' '{"tag_name":"v2.3.4","draft":false,"prerelease":false}'
+	}
+	github_asset() {
+		[[ $1 == anomalyco/opencode && $2 == opencode-linux-x64-baseline.tar.gz && $3 == "$WORK_DIR/$2" ]]
+	}
+	release_extract() {
+		case "$4" in
+		package/bin/opencode) printf 'fixture' >"$3" ;;
+		opencode) printf '%s' "$PUBLISHER_DATA" >"$3" ;;
+		*) return 1 ;;
+		esac
+	}
+	stage_npm_release opencode linux-x64-baseline "$WORK_DIR/opencode" || exit 1
+	exit 0
+fi
+
 if [[ ${1:-} == --test-swival ]]; then
 	JQ=$2
 	platform=$3

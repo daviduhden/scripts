@@ -700,18 +700,18 @@ swival_install() {
 		--managed-python --only-binary :all: --default-index https://pypi.org/simple "swival @ $SWIVAL_WHEEL" >&2
 }
 
-signed_npm_archive() {
-	local platform=linux-$VENDOR_ARCH pkg version_doc url integrity digest keyids keyid key expires sig
-	local agent=$1 archive=$WORK_DIR/$1.tgz keys
-	# The baseline build runs on x86-64 CPUs without AVX2. This package
-	# contains the native executable, so no npm lifecycle script is needed.
+npm_platform() {
+	local platform=linux-$VENDOR_ARCH
+	# The baseline build runs on x86-64 CPUs without AVX2.
 	if [[ $VENDOR_ARCH == x64 ]] && ! grep -qwi avx2 /proc/cpuinfo; then
 		platform+=-baseline
 	fi
-	pkg=@opencode/cli-$platform
-	if [[ $agent == bun ]]; then
-		pkg=@oven/bun-${platform/arm64/aarch64}
-	fi
+	printf '%s\n' "$platform"
+}
+
+signed_npm_archive() {
+	local agent=$1 pkg=$2 archive=$WORK_DIR/$1.tgz
+	local version_doc url integrity digest keyids keyid key expires sig keys
 	version_doc=$(fetch "https://registry.npmjs.org/${pkg/\//%2f}/$LATEST") || return
 	url=https://registry.npmjs.org/$pkg/-/${pkg##*/}-$LATEST.tgz
 	integrity=$(jq -er --arg pkg "$pkg" --arg version "$LATEST" --arg url "$url" '
@@ -744,6 +744,45 @@ signed_npm_archive() {
 	done <<<"$keyids"
 	warn "$agent npm metadata signature could not be verified"
 	return 1
+}
+
+# Require the publisher's matching release in addition to the npm signature.
+# Keep the release metadata scoped to this check. Do not execute either file.
+stage_npm_release() {
+	local agent=$1 platform=$2 binary=$3 pkg repo name archive
+	local TAG METADATA
+	case "$platform" in
+	linux-x64 | linux-x64-baseline | linux-arm64) ;;
+	*) return 1 ;;
+	esac
+	case "$agent" in
+	bun)
+		pkg=@oven/bun-${platform/arm64/aarch64}
+		repo=oven-sh/bun
+		TAG=bun-v$LATEST
+		name=${pkg#*/}.zip
+		;;
+	opencode)
+		pkg=@opencode/cli-$platform
+		repo=anomalyco/opencode
+		TAG=v$LATEST
+		name=opencode-$platform.tar.gz
+		;;
+	*) return 1 ;;
+	esac
+	is_stable "$LATEST" && signed_npm_archive "$agent" "$pkg" || return
+	METADATA=$(fetch "https://api.github.com/repos/$repo/releases/tags/$TAG") || return
+	jq -e --arg tag "$TAG" '.tag_name == $tag and .draft == false and .prerelease == false' \
+		<<<"$METADATA" >/dev/null || return
+	archive=$WORK_DIR/$name
+	github_asset "$repo" "$name" "$archive" || return
+	release_extract tar-extract-entry "$WORK_DIR/$agent.tgz" "$binary" "package/bin/$agent" || return
+	if [[ $agent == bun ]]; then
+		release_extract zip-compare-entry "$archive" "$binary" "${pkg#*/}/bun"
+	else
+		release_extract tar-extract-entry "$archive" "$WORK_DIR/opencode-publisher" opencode &&
+			cmp -s -- "$binary" "$WORK_DIR/opencode-publisher"
+	fi
 }
 
 check_publisher_sums() {
@@ -855,7 +894,7 @@ can_replace_launcher() {
 # Build and verify in a private release directory. The launcher rename is
 # the publication point. After it succeeds the cleanup trap keeps that tree.
 activate_user_release() (
-	local agent=$1 binary=$2 stage="" links="" verified
+	local agent=$1 binary=$2 stage="" links="" verified platform
 	trap 'if [[ -n $stage && -d $stage ]]; then rm -rf -- "$stage"; fi
 		if [[ -n $links && -d $links ]]; then rm -rf -- "$links"; fi' EXIT
 
@@ -863,8 +902,11 @@ activate_user_release() (
 	stage=$(mktemp -d "$STATE_DIR/$agent/$LATEST.XXXXXX") || return
 	case "$agent" in
 	opencode | bun)
-		signed_npm_archive "$agent" &&
-			release_extract tar-extract-entry "$WORK_DIR/$agent.tgz" "$stage/$binary" "package/bin/$binary" || return
+		platform=$(npm_platform) || return
+		stage_npm_release "$agent" "$platform" "$stage/$binary" || {
+			warn "Cannot confirm matching npm and GitHub release files for $agent $LATEST."
+			return 1
+		}
 		;;
 	codex)
 		codex_archive "$stage" || return
