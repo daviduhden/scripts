@@ -246,6 +246,7 @@ Current CI pins:
 | OpenBSD VM | `8.0` | Current stable release |
 | Windows runner | `windows-2025` | Windows Server 2025 |
 | Platform Linux runner | `ubuntu-latest` | GitHub-hosted Ubuntu |
+| Transient build isolation | `ubuntu-24.04` | Dedicated GitHub-hosted VM with systemd |
 | Agent-knowledge runner | `ubuntu-latest` | Needs only Git and Perl |
 
 Before changing a pin, read the upstream release notes or changelog, confirm the
@@ -346,6 +347,10 @@ Makefiles whose generated `config.mk` is absent. On OpenBSD, `mbake` and
   the helper and check that the mock receives a canonical credential path.
   Use ordinary temporary files for publication checks and avoid running
   administrative entry points or real builds.
+  Keep the live systemd check in the separate `isolated-build` job.
+  Its sparse checkout includes only the helper and the Bash integration
+  test. Exercise both credential layouts and require an output marker
+  even on the deliberate failure path to distinguish it from setup errors.
 - `validate-perl.sh --format` runs `perltidy` in place; it uses `-npro` so a developer
   profile does not change the result.
 - Run updater regressions with fake PATH entries, mock package managers and

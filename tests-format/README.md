@@ -92,6 +92,15 @@ installation paths containing spaces, and failure propagation. The manual
 Platform Validation workflow exercises Linux checks, native Windows suites,
 and OpenBSD 8.0 regressions without invoking the system-changing scripts.
 
+The separate Transient build isolation job runs
+[a synthetic worker](../tests/test_isolated_build.bash) on a fresh
+GitHub-hosted Ubuntu VM. Its supervisor uses the system manager to test
+both layouts of the Debian build helper. The worker runs with a dynamic
+identity and private networking. The job checks read-only inputs, private
+output modes, status propagation and cleanup after success and failure.
+The portable regression suite retains the simulated service and account
+checks. Keep the live check confined to that CI job.
+
 Supporting files:
 
 - `clang-format.yaml`: shared LLVM style, installed as `config/clang-format-all`.

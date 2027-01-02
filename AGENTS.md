@@ -23,7 +23,7 @@ repository's scope, say so instead of inventing support.
 | `shell/` | Bash helpers that are sourced interactively; they target Linux/SecureBlue and are not standalone programs. |
 | `windows/` | Batch installers/launchers and PowerShell utilities; Windows-only. `test-format/` contains `psfmt` and its tests. |
 | `tests-format/` | POSIX `sh` validators/formatters, Perl agent-knowledge validation and regression tests, and the Windows batch validator. |
-| `tests/` | Perl regression harnesses and standalone mock programs under `tests/fixtures/`; test-only, not installed. |
+| `tests/` | Perl regressions, Bash integration checks and mock programs under `tests/fixtures/`. These files stay outside installed packages. |
 | `Makefile` | Declarative POSIX-sh/BSD make entry points. Install, uninstall, help, and format logic lives in `scripts/manage-install.sh`; keep recipes short and pass paths/lists through the environment. |
 | `VERSION` | Installed version metadata (`1.0.0`). |
 
@@ -316,6 +316,11 @@ pwsh -NoProfile -File .\windows\test-format\tests\run-tests.ps1
   use verified commit hashes; updating them requires
   checking the upstream repository/ref. Do not claim a platform was tested
   until that job actually ran successfully.
+- Reserve `tests/test_isolated_build.bash` for the separate GitHub-hosted
+  Ubuntu VM in Platform Validation. The supervisor needs system manager
+  access. Run synthetic workers as dynamic users with private networking
+  and verify cleanup on success and failure. Keep the offline mocks in
+  `make test-regression`.
 - Before changing a script, read its platform README and check `git status`.
   Do not revert, reformat, or commit unrelated changes.
 - Website sync stages a repository checkout outside the document root. Debian

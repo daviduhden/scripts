@@ -178,6 +178,10 @@ description: >-
   check the full path and link count of every selected output before
   publishing it through root-owned staging. Keep the
   Perl interpreter and helper discovery fixed for the Go and btop updaters.
+  For the CI check, limit elevation to the supervisor in a fresh hosted
+  VM. Keep the worker offline and verify its ownership inside the unit.
+  A host-side UID can differ on id-mapped mounts. Check the output modes
+  and removal of the task directory, cache link and private cache on exit.
   Debian XD builds as a non-root account and installs the repository-defined
   unit, which runs as the dedicated XD account. Monero stages and backs up its
   release binaries before stopping the service, and restores them on an

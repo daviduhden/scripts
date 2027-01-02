@@ -81,6 +81,28 @@ jobs:
             printf '\n::%s::\n' "$marker"
           fi
 
+  isolated-build:
+    name: Transient build isolation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /debian/isolated-build.bash
+            /tests/test_isolated_build.bash
+      - name: Verify the dynamic user and private cache with synthetic files
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ $RUNNER_ENVIRONMENT == github-hosted && $EUID != 0 ]]
+          # Only the test supervisor needs the system manager and private cache.
+          sudo -n -- /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin \
+            RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" GITHUB_ACTIONS="$GITHUB_ACTIONS" \
+            /bin/bash tests/test_isolated_build.bash
+
   windows:
     name: Windows platform checks
     runs-on: windows-2025
