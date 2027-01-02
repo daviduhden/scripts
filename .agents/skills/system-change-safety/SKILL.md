@@ -171,8 +171,12 @@ description: >-
   setup. Keep HTTP on loopback, preserve native HTTPS with operator-managed
   PEM paths and replace repeated legacy listeners together. Never enable
   the external HTTP override. Restart LWS before adding any firewall rules.
-- Debian btop and Lyrebird build in disposable staging as an unprivileged
-  account. Publish selected files through root-owned staging. Keep the
+- Debian btop and Lyrebird use a dynamic identity and private cache per
+  build. On other init systems require separate, reserved non-login
+  accounts and serialize each account's work in a PID namespace. Never
+  fall back to a shared user. Wait for worker descendants to exit and
+  check the full path and link count of every selected output before
+  publishing it through root-owned staging. Keep the
   Perl interpreter and helper discovery fixed for the Go and btop updaters.
   Debian XD builds as a non-root account and installs the repository-defined
   unit, which runs as the dedicated XD account. Monero stages and backs up its

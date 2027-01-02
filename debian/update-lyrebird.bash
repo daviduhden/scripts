@@ -28,9 +28,7 @@ SCRIPT_ARGS=("$@")
 
 REPO="tpo/anti-censorship/pluggable-transports/lyrebird"
 REPO_URL="https://gitlab.torproject.org/${REPO}.git"
-BUILD_STAGE=
 BUILD_DIR=
-BUILD_USER=nobody
 BIN_NAME="lyrebird"
 
 log() { printf '%s [INFO] %s\n' "$(date '+%F %T')" "$*"; }
@@ -63,57 +61,40 @@ require_cmd() {
 	command -v "$1" >/dev/null
 }
 
-run_build() {
-	runuser -u "$BUILD_USER" -- env -i HOME="$BUILD_DIR" PATH="$PATH" "$@"
-}
-
-prepare_build() {
-	[[ $(id -u "$BUILD_USER") != 0 ]] || error 'An unprivileged build account is required.'
-	BUILD_STAGE=$(mktemp -d /tmp/lyrebird-build.XXXXXX)
-	trap 'rm -rf -- "$BUILD_STAGE"' EXIT
-	chmod 0711 "$BUILD_STAGE"
-	BUILD_DIR=$BUILD_STAGE/work
-	install -d -m 0700 -o "$BUILD_USER" "$BUILD_DIR"
-}
-
 ensure_go() {
 	require_cmd go
 	log "Go version: $(go version)"
 }
 
 clone_source() {
-	run_build git clone "$REPO_URL" "$BUILD_DIR/$BIN_NAME"
-	cd "$BUILD_DIR/$BIN_NAME"
+	git clone "$REPO_URL" "$HOME/$BIN_NAME"
+	cd "$HOME/$BIN_NAME"
 	local tagged_commit latest_tag
-	tagged_commit=$(run_build git rev-list --tags --max-count=1)
+	tagged_commit=$(git rev-list --tags --max-count=1)
 	if [[ -n $tagged_commit ]]; then
-		latest_tag=$(run_build git describe --tags "$tagged_commit")
-		run_build git checkout "tags/$latest_tag" -q
+		latest_tag=$(git describe --tags "$tagged_commit")
+		git checkout "tags/$latest_tag" -q
 	fi
 }
 
-# Build with LD_PRELOAD unset and fail if the expected binary was not
-# produced.
-build_lyrebird() {
+build_worker() {
+	local REPO_URL=$1 BIN_NAME=$2
+	clone_source
 	log "Building lyrebird..."
-	run_build make build
-	if [ ! -x ./lyrebird ]; then
-		error "Build failed: lyrebird binary not found."
-	fi
+	make build
+	[[ -x ./lyrebird ]] || error "Build failed: lyrebird binary not found."
 }
 
-# Copy the built binary into /usr/local/bin. cp preserves the source
-# mode, and chmod +x makes the installed file executable explicitly.
 install_lyrebird() {
-	local staged backup
+	local staged backup file=$BUILD_DIR/$BIN_NAME/lyrebird
 	log "Installing lyrebird to /usr/local/bin..."
-	[[ ! -L ./lyrebird && -f ./lyrebird ]] || error 'Expected a regular build output.'
+	regular_build_output "$file" || error 'Expected a regular build output.'
 	# Stage beside the destination and rename atomically. A plain cp over a
 	# running transport fails with ETXTBSY on Linux.
 	staged=$(mktemp /usr/local/bin/.lyrebird.XXXXXX) || {
 		error "Cannot create a staging file for lyrebird."
 	}
-	if ! run_build cat -- ./lyrebird >"$staged" || ! chmod 0755 "$staged"; then
+	if ! cat -- "$file" >"$staged" || ! chmod 0755 "$staged"; then
 		rm -f "$staged"
 		error "Cannot stage lyrebird."
 	fi
@@ -135,21 +116,24 @@ install_lyrebird() {
 }
 
 check_prereqs() {
-	require_root
 	require_cmd git
-	require_cmd runuser
 	require_cmd make
 	ensure_go
 }
 
 run_update() {
-	prepare_build
-	clone_source
-	build_lyrebird
+	run_isolated_build "$(declare -f build_worker clone_source log error)" \
+		'' "$REPO_URL" "$BIN_NAME" || error "The isolated Lyrebird build failed."
 	install_lyrebird
 }
 
 main() {
+	local helper=${runtime_script%/*}/isolated-build
+	require_root
+	if [[ $runtime_script == *.bash ]]; then helper+=.bash; fi
+	# shellcheck source=debian/isolated-build.bash
+	source "$helper"
+	check_build_backend lyrebird || error "An isolated Lyrebird build account is required."
 	check_prereqs
 	run_update
 }

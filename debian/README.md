@@ -28,16 +28,17 @@ users.
 | [clean-logs.bash](clean-logs.bash) | Deletes compressed logs under `/var/log` and `.old` files older than 7 days in `/var/log`, `/var/tmp`, `/tmp` and `/etc`. Real deletion requires `--force`; `--older-than DAYS` changes the age. |
 | [enable-tor-transport.bash](enable-tor-transport.bash) | Installs Tor transport support and rewrites APT sources to use it, keeping timestamped source backups. |
 | [install-hardened-malloc.bash](install-hardened-malloc.bash) | Builds GrapheneOS hardened_malloc on Debian 13 and configures global preloading; supports amd64 and arm64. |
+| [isolated-build.bash](isolated-build.bash) | Shared build helper for btop and Lyrebird. The updaters load it from their own directory. |
 | [sync-website.bash](sync-website.bash) | Synchronizes a deployed website from GitHub, using `gh`, Git, or a ZIP fallback; applies permissions and restarts the configured service. |
 | [sysupgrade.bash](sysupgrade.bash) | Updates APT packages, runs full-upgrade and cleanup, handles service maintenance, and collects system information. |
 | [update-ai-clis.bash](update-ai-clis.bash) | Installs or updates selected coding agents. See the [distribution and PATH details](../docs/update-ai-clis.md). |
 | [update-argon-one-v3.bash](update-argon-one-v3.bash) | Updates Argon One V3 EEPROM and fan/power-button scripts; supports reboot options. |
-| [update-btop.bash](update-btop.bash) | Builds and stages btop++ as an unprivileged account in a disposable directory. Publishes selected outputs under `/usr/local`. |
+| [update-btop.bash](update-btop.bash) | Builds and stages btop++ in an [isolated source build](#isolated-source-builds). Publishes selected outputs under `/usr/local`. |
 | [update-fastfetch.bash](update-fastfetch.bash) | Verifies the latest Fastfetch package against the GitHub release digest and checks Debian package metadata before installing through APT. |
 | [update-golang.bash](update-golang.bash) | Installs the latest stable Go from official tarballs into `/usr/local/go` and updates the system PATH. |
 | [update-haskell.bash](update-haskell.bash) | Maintains an existing root-managed GHCup toolchain and checks HLS compatibility with the active GHC. |
 | [update-ianus.bash](update-ianus.bash) | Builds Ianus from source with a pinned GHCup toolchain and runs its unit tests before installation. |
-| [update-lyrebird.bash](update-lyrebird.bash) | Builds the Lyrebird Tor transport with Go and Make as an unprivileged account in a disposable directory. Publishes the binary in `/usr/local/bin`. |
+| [update-lyrebird.bash](update-lyrebird.bash) | Builds the Lyrebird Tor transport with Go and Make in an [isolated source build](#isolated-source-builds). Publishes the binary in `/usr/local/bin`. |
 | [update-monero.bash](update-monero.bash) | Updates Monero CLI binaries, configures `monerod`, and optionally builds and configures monero-lws. Verifies the signed hash list against the pinned binaryFate fingerprint and the upstream systemd unit against a pinned SHA-256. The LWS account is auto-detected (`monero-lws` if present, else the monerod user). Override with `LWS_USER`/`LWS_GROUP`. The [LWS listeners](#monero-lws-listeners) default to loopback. |
 | [update-msedit.bash](update-msedit.bash) | Installs or updates Microsoft Edit from precompiled GitHub release binaries. |
 | [update-openrsync.bash](update-openrsync.bash) | Builds and installs openrsync, installing build dependencies through APT. |
@@ -134,6 +135,29 @@ and system reports in the private root-owned directory
 `/var/log/scripts-sysupgrade` and prunes reports older than seven days.
 Use `--skip-audit` to omit the Lynis and systemcheck phase while keeping
 the system information report. Process summaries use executable names.
+
+### Isolated source builds
+
+Keep [isolated-build.bash](isolated-build.bash) beside the btop and
+Lyrebird updaters. The Debian installer ships all three. On systemd hosts
+the helper runs each build in a transient service with its own dynamic
+identity, read-only credentials and private cache. This requires
+`systemd-run` and a manager supporting `LoadCredential`. Check the same
+requirements when probing an installed btop version.
+
+On other init systems, reserve the non-login account `btop-build` or
+`lyrebird-build` and a primary group with the same name for that updater
+alone. Each account needs its own UID and GID and a login shell of
+`/usr/sbin/nologin` or `/bin/false`. The helper leaves account management
+to the administrator. It requires `flock`, `setpriv` and permission to
+create a PID namespace with `unshare`. It serializes each account's
+builds, drops supplementary groups and waits for the worker and its
+children to exit before inspecting output.
+
+Both backends use a disposable workspace. The publisher checks regular
+files and their parent paths, then stages selected outputs as root beside
+the destination. A failed build leaves installed binaries in place.
+Review the upstream sources separately before trusting the software.
 
 ### Monero LWS listeners
 

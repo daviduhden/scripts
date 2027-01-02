@@ -43,6 +43,7 @@ sub run_shell {
         TEST_ROOT      => $root,
         FIXTURE_PERL   => find_command('perl') // 'perl',
         FIXTURE_HELPER => "$ROOT/scripts/release-verify.pl",
+        BUILD_HELPER   => "$ROOT/debian/isolated-build.bash",
         RECOVERY       => "$ROOT/debian/simplex-recovery.bash",
         %extra,
     );
@@ -350,6 +351,103 @@ SH
     }
 };
 
+subtest 'source builds require separate identities and private output' => sub {
+    for my $program (qw(btop lyrebird)) {
+        my $root   = new_tempdir("release-$program-build-");
+        my $script = "debian/update-$program.bash";
+        my $source = slurp("$ROOT/$script");
+        like(
+            $source,
+            qr/check_build_backend \Q$program\E\b/,
+            "$program checks its dedicated account"
+        );
+        like(
+            $source,
+            qr/regular_build_output /,
+            "$program checks build artifacts"
+        );
+        my $result = run_shell(
+            $root,
+            $script,
+            <<'SH',
+source "$BUILD_HELPER"
+BUILD_TASK=$TEST_ROOT
+systemd-run() {
+    printf '%s\n' "$@"
+    cat >/dev/null
+    return "$UNIT_STATUS"
+}
+UNIT_STATUS=0
+run_transient_build sample "$FIXTURE_HELPER" "one argument"
+UNIT_STATUS=9
+if run_transient_build sample '' quiet >/dev/null; then exit 90; fi
+getent() { return "$LOOKUP_STATUS"; }
+LOOKUP_STATUS=2
+unused_build_identity sample
+for LOOKUP_STATUS in 0 1; do
+    if unused_build_identity sample; then exit 91; fi
+done
+getent() {
+    case $1 in
+    passwd) printf '%s:x:%s:4000::/nonexistent:%s\n' "$ACCOUNT" "$USER_ID" "$LOGIN" ;;
+    group) printf '%s:x:4000:\n' "$GROUP" ;;
+    esac
+}
+ACCOUNT=$PROGRAM-build
+GROUP=$ACCOUNT
+LOGIN=/usr/sbin/nologin
+USER_ID=4001
+check_build_account "$ACCOUNT"
+for USER_ID in 0 65534; do
+    if check_build_account "$ACCOUNT"; then exit 92; fi
+done
+USER_ID=4001
+GROUP=other
+if check_build_account "$ACCOUNT"; then exit 93; fi
+GROUP=$ACCOUNT
+LOGIN=/bin/bash
+if check_build_account "$ACCOUNT"; then exit 94; fi
+SH
+            PROGRAM => $program,
+        );
+        is( $result->{returncode}, 0, 'identity checks with simulated NSS' )
+          or diag $result->{stderr};
+        for my $required (
+            '--wait',                '--collect',
+            'DynamicUser=yes',       'KillMode=control-group',
+            'CacheDirectory=sample', 'CacheDirectoryMode=0700',
+            'ProtectSystem=strict',  'NoNewPrivileges=yes',
+            'one argument'
+          )
+        {
+            like( $result->{stdout}, qr/^\Q$required\E$/m,
+                "unit receives $required" );
+        }
+    }
+
+    my $root   = new_tempdir('release-publish-');
+    my $output = write_file( "$root/work/bin/tool", "fixture\n" );
+    write_file( "$root/other", "unrelated\n" );
+    symlink 'bin',      "$root/work/alias" or die "symlink fixture: $!";
+    symlink 'bin/tool', "$root/work/link"  or die "symlink fixture: $!";
+    link "$root/other", "$root/work/hardlink" or die "link fixture: $!";
+    my $result = run_shell(
+        $root,
+        'debian/update-btop.bash',
+        <<'SH',
+source "$BUILD_HELPER"
+BUILD_DIR=$TEST_ROOT/work
+regular_build_output "$BUILD_DIR/bin/tool"
+for file in alias/tool link hardlink bin ../other absent; do
+    if regular_build_output "$BUILD_DIR/$file"; then exit 95; fi
+done
+SH
+    );
+    is( $result->{returncode}, 0,
+        'publisher requires an ordinary file without aliases' );
+    is( slurp($output), "fixture\n", 'output checks leave the file intact' );
+};
+
 subtest 'btop fallback requires exact safe source tree' => sub {
     for my $kind (qw(valid traversal duplicate link hardlink wrong-root)) {
         subtest $kind => sub {
@@ -376,7 +474,6 @@ subtest 'btop fallback requires exact safe source tree' => sub {
                 <<'SH',
 git() { return 1; }
 curl() { cp -- "$FIXTURE" "${@: -1}"; }
-run_build() { "$@"; }
 BUILD_STAGE=$TEST_ROOT
 cp -- "$RELEASE_HELPER" "$BUILD_STAGE/release-verify"
 fetch_source v1.0.0 "$DESTINATION"
@@ -430,7 +527,6 @@ curl() {
     cp -- "$FIXTURE" "${@: -1}"
 }
 mktemp() { return 1; }
-run_build() { "$@"; }
 BUILD_STAGE=$TEST_ROOT
 if fetch_source v1.0.0 "$DESTINATION"; then exit 99; fi
 SH

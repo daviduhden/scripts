@@ -150,6 +150,11 @@ tool is missing, report the check as skipped rather than passed.
   used. Argon requires operator-pinned digests or explicit
   `--trust-upstream`; reviewed local scripts can avoid downloads. Never
   validate by executing their administrative entry points.
+- Install `debian/isolated-build.bash` beside the btop and Lyrebird
+  updaters. Keep the worker program limited to trusted Bash function
+  declarations and pass release data as arguments. The btop fallback
+  verifier must be read-only for the worker. Keep the version probe
+  unprivileged and independent of package installation.
 
 - Build the SecureBlue Arti binary from `crates/arti` in a non-recursive
   checkout. Cargo's Git installer also fetches the test corpus, whose pinned

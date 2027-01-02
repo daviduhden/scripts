@@ -460,6 +460,7 @@ subtest 'AI CLI and xerj platform commands install and uninstall' => sub {
 
         if ( $platform eq 'debian' ) {
             push @helpers, "$stage/usr/local/bin/simplex-recovery",
+              "$stage/usr/local/bin/isolated-build",
               "$stage/usr/local/bin/simplex-relay-check";
         }
         ok( -x $_, "$_ is staged beside its caller" ) for @helpers;

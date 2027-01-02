@@ -188,8 +188,10 @@ temporary trees and must not touch repository files.
 - `perltidy` without `-npro` honors a developer's global profile; validation
   uses `-npro` to stay reproducible.
 - `podchecker` warns about non-ASCII POD text before `=encoding`.
-- A sourced Bash helper with a shebang or executable bit will be
-  misclassified by the permission policy.
+- Interactive helpers in `shell/` are sourced and have no shebang or
+  executable bit. Debian helpers installed beside updaters, including
+  `isolated-build.bash`, follow the script convention with a shebang and
+  mode 0755. Check both the source and installed helper paths.
 
 ## Maintenance & Continuous Learning
 

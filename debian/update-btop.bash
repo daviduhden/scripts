@@ -38,8 +38,6 @@ if [ -z "$RELEASE_HELPER" ]; then
 fi
 
 BUILD_DIR=
-BUILD_STAGE=
-BUILD_USER=nobody
 REPO="aristocratos/btop"
 REPO_URL="https://github.com/${REPO}.git"
 INSTALL_PREFIX="/usr/local"
@@ -74,20 +72,6 @@ require_cmd() {
 	command -v "$1" >/dev/null
 }
 
-run_build() {
-	runuser -u "$BUILD_USER" -- env -i HOME="${BUILD_DIR:-/nonexistent}" PATH="$PATH" "$@"
-}
-
-prepare_build() {
-	[[ $(id -u "$BUILD_USER") != 0 ]] || error 'An unprivileged build account is required.'
-	BUILD_STAGE=$(mktemp -d /tmp/btop-build.XXXXXX)
-	trap 'rm -rf -- "$BUILD_STAGE"' EXIT
-	chmod 0711 "$BUILD_STAGE"
-	BUILD_DIR=$BUILD_STAGE/work
-	install -d -m 0700 -o "$BUILD_USER" "$BUILD_DIR"
-	install -m 0644 "$RELEASE_HELPER" "$BUILD_STAGE/release-verify"
-}
-
 # Resolve the highest release tag with git. --refs drops peeled-tag
 # entries, and sort -Vr handles version ordering.
 get_latest_tag() {
@@ -107,7 +91,7 @@ get_latest_tag() {
 get_current_version() {
 	local executable
 	if executable=$(type -P btop); then
-		run_build "$executable" --version 2>/dev/null | awk \
+		run_isolated_build "$(declare -f build_worker)" '' version "$executable" 2>/dev/null | awk \
 			'match($0,/v?[0-9]+\.[0-9]+\.[0-9]+/){
 				ver=substr($0,RSTART,RLENGTH);
 				sub(/^v/,"",ver);
@@ -138,7 +122,7 @@ install_build_deps() {
 fetch_source() {
 	local tag="$1" dest="$2" src_dir=""
 	log "Cloning btop tag ${tag} with git..."
-	if run_build git clone --depth 1 --branch "$tag" "$REPO_URL" "$dest/btop"; then
+	if git clone --depth 1 --branch "$tag" "$REPO_URL" "$dest/btop"; then
 		src_dir="$dest/btop"
 		printf '%s\n' "$src_dir"
 		return 0
@@ -149,21 +133,21 @@ fetch_source() {
 	tarball_url="${tarball_url}/archive/refs/tags/${tag}.tar.gz"
 	local tarball="$dest/btop.tar.gz"
 	log "Git clone failed, downloading tarball ${tarball_url}..."
-	run_build curl -q -fLsS --retry 5 --proto '=https' --proto-redir '=https' "$tarball_url" -o "$tarball" || return 1
+	curl -q -fLsS --retry 5 --proto '=https' --proto-redir '=https' "$tarball_url" -o "$tarball" || return 1
 	# Extract into a unique tree, with exact root and no archive links/devices.
 	local unpack listing
-	unpack=$(run_build mktemp -d "$dest/btop-source.XXXXXX") || return 1
-	listing=$(run_build tar -tzf "$tarball") || {
+	unpack=$(mktemp -d "$dest/btop-source.XXXXXX") || return 1
+	listing=$(tar -tzf "$tarball") || {
 		rm -rf -- "$unpack"
 		return 1
 	}
 	if grep -Eq '(^|/)\.\.(/|$)|^/' <<<"$listing" ||
 		[ -n "$(printf '%s\n' "$listing" | sort | uniq -d)" ] ||
-		! run_build tar -tvzf "$tarball" | awk '$1 !~ /^[d-]/ { exit 1 }'; then
+		! tar -tvzf "$tarball" | awk '$1 !~ /^[d-]/ { exit 1 }'; then
 		rm -rf -- "$unpack"
 		return 1
 	fi
-	if ! run_build "$PERL_CMD" "$BUILD_STAGE/release-verify" tar-extract-all \
+	if ! "$PERL_CMD" "$BUILD_STAGE/release-verify" tar-extract-all \
 		"$tarball" "$unpack" "btop-${tag#v}" 536870912; then
 		rm -rf -- "$unpack"
 		return 1
@@ -176,24 +160,35 @@ fetch_source() {
 	printf '%s\n' "$src_dir"
 }
 
-# Build with all available cores and install under /usr/local. The
-# build runs with LD_PRELOAD unset to keep a global preload out of the
-# compiler and build tooling.
-build_and_install() {
-	local tag="$1"
+# Run the installed version probe and the full source build under separate
+# isolated processes. The fallback verifier is read-only for the worker.
+build_worker() {
+	if [[ $1 == version ]]; then
+		exec "$2" --version
+	fi
+	local tag=$1 REPO=$2 REPO_URL=$3 INSTALL_PREFIX=$4
+	local BUILD_STAGE=${BASH_SOURCE[0]%/*} PERL_CMD=/usr/bin/perl
 	local src_dir
-
-	src_dir="$(fetch_source "$tag" "$BUILD_DIR")" ||
+	src_dir="$(fetch_source "$tag" "$HOME")" ||
 		error "Could not fetch source."
 	cd "$src_dir"
-
 	log "Building btop..."
-	run_build make -j"$(nproc)"
+	make -j"$(nproc)"
+	make PREFIX="$INSTALL_PREFIX" DESTDIR="$HOME/image" install
+}
 
+build_and_install() {
+	local tag=$1 image file theme themes
+	run_isolated_build "$(declare -f build_worker fetch_source log error)" \
+		"$RELEASE_HELPER" "$tag" "$REPO" "$REPO_URL" "$INSTALL_PREFIX" ||
+		error "The isolated btop build failed."
+	image=$BUILD_DIR/image$INSTALL_PREFIX
+	themes=$image/share/btop/themes
+	if [[ -e $themes || -L $themes ]]; then
+		[[ -d $themes && $(readlink -e -- "$themes") == "$themes" ]] ||
+			error "Invalid theme directory."
+	fi
 	log "Installing btop..."
-	local image=$BUILD_DIR/image file theme
-	run_build make PREFIX="$INSTALL_PREFIX" DESTDIR="$image" install
-	image+=$INSTALL_PREFIX
 	for theme in "$image"/share/btop/themes/*.theme; do
 		[[ -f $theme && ! -L $theme ]] || continue
 		publish_file "$theme" "$INSTALL_PREFIX/share/btop/themes/${theme##*/}" 0644
@@ -213,10 +208,10 @@ build_and_install() {
 
 publish_file() {
 	local source=$1 target=$2 mode=$3 stage
-	[[ -f $source && ! -L $source ]] || error "Missing regular build output: $source"
+	regular_build_output "$source" || error "Missing regular build output: $source"
 	install -d -- "${target%/*}"
 	stage=$(mktemp "${target%/*}/.btop.XXXXXX")
-	if ! run_build cat -- "$source" >"$stage" ||
+	if ! cat -- "$source" >"$stage" ||
 		! chmod "$mode" "$stage" || ! mv -fT -- "$stage" "$target"; then
 		rm -f -- "$stage"
 		error "Cannot publish $target."
@@ -231,7 +226,6 @@ check_prereqs() {
 	require_cmd "$PERL_CMD"
 	require_cmd tar
 	require_cmd mktemp
-	require_cmd runuser
 	[ -f "$RELEASE_HELPER" ] ||
 		error "release-verify helper not found: $RELEASE_HELPER"
 }
@@ -269,9 +263,12 @@ is_up_to_date() {
 }
 
 main() {
-	local latest_tag
+	local latest_tag helper=${runtime_script%/*}/isolated-build
 	require_root
-	require_cmd runuser
+	if [[ $runtime_script == *.bash ]]; then helper+=.bash; fi
+	# shellcheck source=debian/isolated-build.bash
+	source "$helper"
+	check_build_backend btop || error "An isolated btop build account is required."
 	# A current installation should not trigger an APT update/install pass.
 	if ! command -v git >/dev/null 2>&1; then
 		install_build_deps
@@ -283,7 +280,6 @@ main() {
 	fi
 	install_build_deps
 	check_prereqs
-	prepare_build
 	build_and_install "$latest_tag"
 }
 

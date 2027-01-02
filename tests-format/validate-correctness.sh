@@ -753,6 +753,9 @@ scan_one() {
 	debian/update-xerj.bash | secureblue/update-xerj.bash)
 		[ ! -f scripts/xerj-clients.bash ] || function_library=scripts/xerj-clients.bash
 		;;
+	debian/update-btop.bash | debian/update-lyrebird.bash)
+		[ ! -f debian/isolated-build.bash ] || function_library=debian/isolated-build.bash
+		;;
 	debian/update-ianus.bash | debian/update-simplex-servers.bash)
 		[ ! -f debian/ghcup-build.bash ] || function_library=debian/ghcup-build.bash
 		if [ "$f" = debian/update-simplex-servers.bash ] && [ -f debian/simplex-recovery.bash ]; then

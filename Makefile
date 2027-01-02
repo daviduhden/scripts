@@ -40,6 +40,7 @@ DEBIAN_SCRIPTS = \
 	debian/update-ai-clis.bash \
 	debian/update-argon-one-v3.bash \
 	debian/update-btop.bash \
+	debian/isolated-build.bash \
 	debian/update-fastfetch.bash \
 	debian/update-golang.bash \
 	debian/update-haskell.bash \

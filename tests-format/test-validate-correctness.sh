@@ -359,6 +359,18 @@ set -eu
 source debian/ghcup-build.bash
 prepare_haskell_toolchain
 EOF
+		cat >"$T/debian/isolated-build.bash" <<'EOF'
+#!/bin/bash
+run_isolated_build() { printf '%s\n' ok; }
+EOF
+		for program in btop lyrebird; do
+			cat >"$T/debian/update-$program.bash" <<'EOF'
+#!/bin/bash
+set -eu
+source debian/isolated-build.bash
+run_isolated_build
+EOF
+		done
 	fi
 	;;
 esac
@@ -415,6 +427,10 @@ debian | secureblue)
 	if [ "$HOST_FAMILY" = debian ]; then
 		assert_no_error 'debian/update-ianus.bash' "$out" \
 			"shared GHCup declaration is not mistaken for an external command"
+		for program in btop lyrebird; do
+			assert_no_error "debian/update-$program.bash" "$out" \
+				"$program recognizes the isolated build helper"
+		done
 	fi
 	;;
 esac

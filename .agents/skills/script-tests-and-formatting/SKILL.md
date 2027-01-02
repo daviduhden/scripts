@@ -340,6 +340,10 @@ Makefiles whose generated `config.mk` is absent. On OpenBSD, `mbake` and
   through staged launchers without sourcing the helper in the validator.
   Apply the same scoped declaration lookup to the GHCup helper used by the
   Debian Ianus and SimpleX updaters.
+  For btop and Lyrebird, resolve declarations from `isolated-build.bash`
+  only for those callers. Simulate account lookup and transient unit
+  options in release tests. Use ordinary temporary files for publication
+  checks and avoid running administrative entry points or real builds.
 - `validate-perl.sh --format` runs `perltidy` in place; it uses `-npro` so a developer
   profile does not change the result.
 - Run updater regressions with fake PATH entries, mock package managers and
