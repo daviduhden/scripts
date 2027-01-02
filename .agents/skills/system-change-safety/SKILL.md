@@ -167,7 +167,10 @@ description: >-
   Tor settings, and keep generated authentication material out of logs and
   arguments. Document the cgroup eBPF requirement for systemd IP filtering.
 - `debian/update-monero.bash` edits service units, Tor/I2P/Monero configs,
-  and adds runtime nftables rules.
+  and adds runtime nftables rules. Validate every LWS listener before
+  setup. Keep HTTP on loopback, preserve native HTTPS with operator-managed
+  PEM paths and replace repeated legacy listeners together. Never enable
+  the external HTTP override. Restart LWS before adding any firewall rules.
 - Debian btop and Lyrebird build in disposable staging as an unprivileged
   account. Publish selected files through root-owned staging. Keep the
   Perl interpreter and helper discovery fixed for the Go and btop updaters.

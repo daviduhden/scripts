@@ -324,6 +324,9 @@ Makefiles whose generated `config.mk` is absent. On OpenBSD, `mbake` and
 - Delivery regressions use local Git repositories and mock ZIP metadata.
   Cover failed cloning, retained Git metadata, disallowed ZIP entry types,
   and USTAR member paths without invoking production deployment scripts.
+  Test LWS listener migration with disposable configuration files and
+  placeholder PEM paths. Cover both address families and both APIs
+  without opening sockets, reading real keys or invoking systemd.
 - `tests/test_sync_website_filters.pl` exercises the Debian sync implementation
   only on Linux; the OpenBSD job runs the ksh implementation. Keep the Debian
   script's GNU staging assumptions out of the OpenBSD VM.

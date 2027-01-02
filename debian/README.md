@@ -38,7 +38,7 @@ users.
 | [update-haskell.bash](update-haskell.bash) | Maintains an existing root-managed GHCup toolchain and checks HLS compatibility with the active GHC. |
 | [update-ianus.bash](update-ianus.bash) | Builds Ianus from source with a pinned GHCup toolchain and runs its unit tests before installation. |
 | [update-lyrebird.bash](update-lyrebird.bash) | Builds the Lyrebird Tor transport with Go and Make as an unprivileged account in a disposable directory. Publishes the binary in `/usr/local/bin`. |
-| [update-monero.bash](update-monero.bash) | Updates Monero CLI binaries, configures `monerod`, and optionally builds and configures monero-lws. Verifies the signed hash list against the pinned binaryFate fingerprint and the upstream systemd unit against a pinned SHA-256. The LWS account is auto-detected (`monero-lws` if present, else the monerod user); override with `LWS_USER`/`LWS_GROUP`. Opens the firewall ports with nftables (`FIREWALL_TCP_PORTS`, default `18080 8443`). |
+| [update-monero.bash](update-monero.bash) | Updates Monero CLI binaries, configures `monerod`, and optionally builds and configures monero-lws. Verifies the signed hash list against the pinned binaryFate fingerprint and the upstream systemd unit against a pinned SHA-256. The LWS account is auto-detected (`monero-lws` if present, else the monerod user). Override with `LWS_USER`/`LWS_GROUP`. The [LWS listeners](#monero-lws-listeners) default to loopback. |
 | [update-msedit.bash](update-msedit.bash) | Installs or updates Microsoft Edit from precompiled GitHub release binaries. |
 | [update-openrsync.bash](update-openrsync.bash) | Builds and installs openrsync, installing build dependencies through APT. |
 | [update-signify.bash](update-signify.bash) | Builds and installs the portable OpenBSD signify utility. |
@@ -134,6 +134,31 @@ and system reports in the private root-owned directory
 `/var/log/scripts-sysupgrade` and prunes reports older than seven days.
 Use `--skip-audit` to omit the Lynis and systemcheck phase while keeping
 the system information report. Process summaries use executable names.
+
+### Monero LWS listeners
+
+With `--install-lws`, service setup binds HTTP to `127.0.0.1` on port 8443
+for wallets and 8444 for administration. Keep that layout for the local
+Tor and I2P forwards or a trusted TLS proxy running on the same host.
+Review the proxy's certificate, client access policy and local forwarding
+before enabling remote clients.
+
+For native HTTPS, configure `rest-ssl-key` and `rest-ssl-certificate` in
+`/etc/monero-lws/monero-lws.conf` first. Use absolute paths to existing
+PEM files readable by the service with `ProtectHome=true`. Keep the key
+private. Set `LWS_REST_ADDR` to an HTTPS IP listener and port on each run.
+`LWS_ADMIN_REST_ADDR` controls administration separately. Both variables
+also support a second address with the `_V6` suffix. Preserve a matching
+local backend for any configured forwards. The installer checks file
+presence. Verify the certificate chain and server identity from each
+client before sending wallet information.
+
+Service setup replaces all previous REST listeners. Review old external
+bindings and firewall rules before updating. `FIREWALL_TCP_PORTS`
+defaults to `18080`, and the installer leaves existing rules in place.
+Add only the required ports for direct HTTPS access. A binary-only
+update with `--skip-service-and-user-setup` leaves the old configuration
+and active listeners unchanged.
 
 ### Ianus
 

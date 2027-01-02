@@ -13,8 +13,7 @@ set -euo pipefail
 # - Create a basic /etc/monerod.conf if it does not exist
 # - Enable and start/restart monerod service
 # - Optionally build/install monero-lws release tag
-# - Configure monerod ZMQ and monero-lws public REST
-#   endpoints for Debian
+# - Configure monerod ZMQ and monero-lws REST on loopback by default
 #
 # Requirements: root privileges, systemd, network access, curl, tar,
 # awk, install, sha256sum, and gpg. useradd is needed unless
@@ -104,13 +103,13 @@ LWS_LOG_DIR="/var/log/monero-lws"
 LWS_STATE_FILE="/var/lib/monero-lws/.installed-release-ref"
 BINARYFATE_FPR="${BINARYFATE_FPR:-81AC591FE9C4B65C5806AFC3F0AF4D462A0BDF92}"
 MONEROD_UNIT_SHA256="${MONEROD_UNIT_SHA256:-c8f53f448e59710f7bbed193c2f80523489aabc4a84002fbf29817f27e83dcbe}"
-LWS_REST_ADDR="${LWS_REST_ADDR:-http://0.0.0.0:8443}"
+LWS_REST_ADDR="${LWS_REST_ADDR:-http://127.0.0.1:8443}"
 LWS_REST_ADDR_V6="${LWS_REST_ADDR_V6:-}"
 LWS_ADMIN_REST_ADDR="${LWS_ADMIN_REST_ADDR:-http://127.0.0.1:8444}"
 LWS_ADMIN_REST_ADDR_V6="${LWS_ADMIN_REST_ADDR_V6:-}"
 TOR_CONF_FILE="/etc/tor/torrc"
 I2PD_TUNNELS_FILE="/etc/i2pd/tunnels.conf"
-FIREWALL_TCP_PORTS="${FIREWALL_TCP_PORTS:-18080 8443}"
+FIREWALL_TCP_PORTS="${FIREWALL_TCP_PORTS:-18080}"
 LWS_BUILD_PACKAGES="build-essential cmake git pkg-config"
 LWS_BUILD_PACKAGES="${LWS_BUILD_PACKAGES} libboost-all-dev"
 LWS_BUILD_PACKAGES="${LWS_BUILD_PACKAGES} libunbound-dev libzmq3-dev"
@@ -147,8 +146,11 @@ Environment:
                   primary group.
   LWS_DATA_DIR    monero-lws database directory. Default:
                   /var/lib/monero-lws/light_wallet_server.
-  LWS_REST_ADDR, LWS_ADMIN_REST_ADDR
-                  monero-lws REST bind addresses.
+  LWS_REST_ADDR, LWS_ADMIN_REST_ADDR (also with _V6 suffix)
+                  REST listeners. Default: HTTP on 127.0.0.1,
+                  ports 8443 and 8444. External binds require
+                  HTTPS and preconfigured rest-ssl-key and
+                  rest-ssl-certificate paths in monero-lws.conf.
   LWS_AUTO_ACCEPT_CREATION, LWS_AUTO_ACCEPT_IMPORT
                   Auto-accept created/imported accounts (0/1,
                   default 1).
@@ -156,7 +158,7 @@ Environment:
                   /var/lib/monero.
   FIREWALL_TCP_PORTS
                   TCP ports to allow in the host firewall
-                  (nftables). Default: 18080 8443.
+                  (nftables). Default: 18080.
   NFT_TABLE, NFT_CHAIN
                   nftables family/table and chain to edit.
                   Default: auto-detect (inet mainfw or
@@ -526,6 +528,62 @@ configure_monerod_for_lws() {
 	configure_monerod_conf
 }
 
+# Validate all listeners before making changes. Native TLS uses the
+# operator's existing PEM files. Keep the upstream HTTP bind guard active.
+validate_lws_listeners() {
+	local addr tls=0 option path port
+	local loopback='^http://(127\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}|\[::1\])'
+	local suffix='(:[0-9]{1,5})?(/[^[:space:]#]*)?$'
+	local encrypted='^https://([0-9.]+|\[[0-9a-fA-F:.]+\])'
+	for addr in "$LWS_REST_ADDR" "$LWS_REST_ADDR_V6" \
+		"$LWS_ADMIN_REST_ADDR" "$LWS_ADMIN_REST_ADDR_V6"; do
+		[[ -n $addr ]] || continue
+		if [[ $addr =~ $encrypted$suffix ]]; then
+			tls=1
+		elif [[ ! $addr =~ $loopback$suffix ]]; then
+			error "Use HTTP on loopback or HTTPS with an IP address for LWS."
+		fi
+		port=${BASH_REMATCH[2]:-}
+		port=${port#:}
+		if [[ -n $port ]] && ((10#$port > 65535)); then
+			error "Invalid LWS listener port."
+		fi
+	done
+	for option in rest-ssl-key rest-ssl-certificate; do
+		path=
+		if [[ -f $LWS_CONF_FILE ]]; then
+			path=$(awk -v key="$option" '
+				$0 ~ "^[[:space:]]*" key "[[:space:]]*=" {
+					if (seen++) exit 1
+					sub(/^[^=]*=[[:space:]]*/, "")
+					sub(/[[:space:]]*(#.*)?$/, "")
+					print
+				}
+			' "$LWS_CONF_FILE") || error "Cannot read a unique LWS $option."
+		fi
+		if ((tls)); then
+			[[ $path == /* && -f $path && -s $path ]] ||
+				error "Configure $option with an absolute PEM file path for HTTPS."
+		elif [[ -n $path ]]; then
+			error "Existing LWS TLS material requires an explicit HTTPS listener."
+		fi
+	done
+}
+
+# Replace the whole listener set, including repeated entries from older
+# configurations. Never carry forward the external HTTP override.
+render_lws_listeners() {
+	local addr
+	for addr in "$LWS_REST_ADDR" "$LWS_REST_ADDR_V6"; do
+		if [[ -n $addr ]]; then printf 'rest-server=%s\n' "$addr"; fi
+	done
+	for addr in "$LWS_ADMIN_REST_ADDR" "$LWS_ADMIN_REST_ADDR_V6"; do
+		if [[ -n $addr ]]; then printf 'admin-rest-server=%s\n' "$addr"; fi
+	done
+	sed -E '/^[[:space:]]*((admin-)?rest-server|confirm-external-bind)[[:space:]]*(=|#|$)/d' \
+		"$LWS_CONF_FILE"
+}
+
 # Create the LWS account when it differs from the monerod user, prepare
 # the data/log directories, create the config file with mode 0640 if
 # absent, and (re)write the hardened systemd unit. Existing config keys
@@ -567,20 +625,6 @@ EOF
 	set_config_value "$LWS_CONF_FILE" \
 		"zmq-pub" "tcp://127.0.0.1:18084"
 	set_config_value "$LWS_CONF_FILE" \
-		"rest-server" "$LWS_REST_ADDR"
-	if [[ -n ${LWS_REST_ADDR_V6} ]]; then
-		append_config_line "$LWS_CONF_FILE" \
-			"rest-server=${LWS_REST_ADDR_V6}"
-	fi
-	set_config_value "$LWS_CONF_FILE" \
-		"admin-rest-server" "$LWS_ADMIN_REST_ADDR"
-	if [[ -n ${LWS_ADMIN_REST_ADDR_V6} ]]; then
-		append_config_line "$LWS_CONF_FILE" \
-			"admin-rest-server=${LWS_ADMIN_REST_ADDR_V6}"
-	fi
-	set_config_value "$LWS_CONF_FILE" \
-		"confirm-external-bind" "1"
-	set_config_value "$LWS_CONF_FILE" \
 		"auto-accept-creation" "${LWS_AUTO_ACCEPT_CREATION}"
 	set_config_value "$LWS_CONF_FILE" \
 		"auto-accept-import" "${LWS_AUTO_ACCEPT_IMPORT}"
@@ -592,8 +636,14 @@ EOF
 		"rest-threads" "2"
 	set_config_value "$LWS_CONF_FILE" \
 		"log-level" "1"
-	chown "${LWS_USER}:${LWS_GROUP}" \
-		"$LWS_CONF_FILE"
+	(
+		staged=$(mktemp "$LWS_CONF_DIR/.listeners.XXXXXXXX")
+		trap 'rm -f -- "$staged"' EXIT
+		render_lws_listeners >"$staged"
+		chown "${LWS_USER}:${LWS_GROUP}" "$staged"
+		chmod 0640 "$staged"
+		mv -fT -- "$staged" "$LWS_CONF_FILE"
+	)
 
 	log "Installing systemd unit:" \
 		"${LWS_SERVICE_FILE}..."
@@ -941,7 +991,6 @@ run_update() {
 				configure_monerod_for_lws
 				configure_lws_service
 				configure_monero_privacy_transports
-				open_firewall_ports
 				systemctl daemon-reload
 				if systemctl is-active --quiet monerod; then
 					systemctl restart monerod
@@ -953,6 +1002,7 @@ run_update() {
 				systemctl enable monero-lws \
 					>/dev/null 2>&1 || true
 				systemctl restart monero-lws
+				open_firewall_ports
 			else
 				log "Skipping monero-lws service" \
 					"and user setup as requested."
@@ -1346,7 +1396,6 @@ EOF
 			configure_monerod_for_lws
 			configure_lws_service
 			configure_monero_privacy_transports
-			open_firewall_ports
 			log "Reloading systemd daemon..."
 			systemctl daemon-reload
 			log "Restarting monerod with ZMQ" \
@@ -1357,6 +1406,7 @@ EOF
 			systemctl enable monero-lws \
 				>/dev/null 2>&1 || true
 			systemctl restart monero-lws
+			open_firewall_ports
 		else
 			log "Skipping monero-lws service" \
 				"and user setup as requested."
@@ -1375,6 +1425,9 @@ EOF
 main() {
 	parse_args "$@"
 	require_root
+	if ((INSTALL_OR_UPDATE_LWS && ! SKIP_SERVICE_AND_USER_SETUP)); then
+		validate_lws_listeners
+	fi
 	resolve_lws_account
 	ensure_package_dependencies
 	check_prereqs

@@ -207,6 +207,82 @@ subtest 'Swival cleanup confines preview and removal to one project' => sub {
     }
 };
 
+subtest 'LWS keeps HTTP on loopback and retains explicit TLS' => sub {
+    plan skip_all => 'requires Bash on Linux'
+      unless is_linux() && find_command('bash');
+    my $root   = new_tempdir('lws-listeners-');
+    my $script = slurp("$REPOSITORY_ROOT/debian/update-monero.bash");
+    like(
+        $script,
+        qr{^LWS_REST_ADDR="\$\{LWS_REST_ADDR:-http://127\.0\.0\.1:8443\}"$}m,
+        'local default'
+    );
+    like(
+        $script,
+        qr/^FIREWALL_TCP_PORTS="\$\{FIREWALL_TCP_PORTS:-18080\}"$/m,
+        'no default REST port rule'
+    );
+    my $functions = join "\n",
+      map { extract_function( $script, $_ ) }
+      qw(validate_lws_listeners render_lws_listeners);
+    my $commands = <<'SH';
+error() { exit 1; }
+LWS_CONF_FILE=$1
+LWS_REST_ADDR=$2
+LWS_REST_ADDR_V6=$3
+LWS_ADMIN_REST_ADDR=$4
+LWS_ADMIN_REST_ADDR_V6=$5
+validate_lws_listeners
+render_lws_listeners
+SH
+    my $config = "$root/daemon.conf";
+    my $legacy = <<'CONF';
+rest-server=http://0.0.0.0:8443
+ rest-server = http://[::]:8443
+admin-rest-server=http://127.0.0.1:8000
+confirm-external-bind=1
+log-level=1
+CONF
+    write_file( $config, $legacy );
+    my $run = sub {
+        return run_command(
+            cmd => [
+                'bash',  '-eu', '-c', "$functions\n$commands", 'test',
+                $config, @_
+            ],
+            timeout => 15,
+        );
+    };
+    my @local  = ( 'http://127.0.0.1:8443', '', 'http://127.0.0.1:8444', '' );
+    my $result = $run->(@local);
+    is( $result->{returncode}, 0, 'local access remains available' );
+    is(
+        $result->{stdout},
+        "rest-server=$local[0]\nadmin-rest-server=$local[2]\nlog-level=1\n",
+        'replace all legacy listeners and drop the HTTP override'
+    );
+    for my $i ( 0 .. 3 ) {
+        my @invalid = @local;
+        $invalid[$i] = $i % 2 ? 'http://[::]:9000' : 'http://0.0.0.0:9000';
+        isnt( $run->(@invalid)->{returncode}, 0, 'reject external HTTP' );
+    }
+    my @remote = @local;
+    $remote[1] = 'https://[::]:8443/wallet';
+    isnt( $run->(@remote)->{returncode}, 0, 'HTTPS requires PEM paths' );
+    my $pem = write_file( "$root/placeholder", "test fixture\n" );
+    my $tls = "rest-ssl-key=$pem\nrest-ssl-certificate=$pem\n";
+    write_file( $config, $legacy . $tls );
+    isnt( $run->(@local)->{returncode}, 0, 'avoid implicit TLS downgrade' );
+    my $native = $run->(@remote);
+    is( $native->{returncode}, 0, 'allow configured HTTPS and loopback' );
+    like(
+        $native->{stdout},
+        qr/^rest-server=\Q$remote[1]\E$/m,
+        'retain the HTTPS prefix'
+    );
+    like( $native->{stdout}, qr/\Q$tls\E/, 'retain the PEM settings' );
+};
+
 subtest 'repository synchronization retains local Git metadata' => sub {
     plan skip_all => 'SecureBlue synchronization targets Linux'
       unless is_linux();
