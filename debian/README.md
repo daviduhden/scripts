@@ -91,6 +91,13 @@ deployment script against a production document root as a test.
 Run history cleanup as the user whose data should be removed; set
 `SWIVAL_PROJECT_HOME` to select a different project.
 
+`enable-tor-transport` installs the transport using the existing APT
+configuration before rewriting sources. That initial update can contact
+mirrors directly. In deb822 `.sources` files the conversion applies to
+each HTTP and HTTPS mirror in `URIs`, including indented continuation
+lines. Existing Tor and local sources are preserved. Review the effective
+sources and Tor service before refreshing package indexes.
+
 ## Global Haskell tools
 
 On a host with an existing root-owned GHCup installation under `/opt/.ghcup`,

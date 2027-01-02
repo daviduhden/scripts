@@ -122,23 +122,45 @@ convert_list_file() {
 	rm -f "$tmp"
 }
 
-# Rewrite http(s) URLs on URIs lines in a deb822 .sources file. Other
-# fields and already converted entries are preserved.
-convert_sources_file() {
-	local file="$1" tmp
-	tmp="$(mktemp)"
-	awk '
-        /^URIs:/ {
-            if ($0 !~ /tor\+https?/ && $0 ~ /https:\/\//) {
-                sub(/https:\/\//, "tor+https://", $0)
-            } else if ($0 !~ /tor\+https?/ && $0 ~ /http:\/\//) {
-                sub(/http:\/\//, "tor+http://", $0)
+# Deb822 URIs fields can continue on indented lines. Rewrite complete
+# HTTP(S) tokens without changing surrounding whitespace or other fields.
+rewrite_sources_uris() {
+	LC_ALL=C awk '
+        function rewrite(text, result, word, colon) {
+            while (match(text, /[^[:space:]]+/)) {
+                result = result substr(text, 1, RSTART - 1)
+                word = substr(text, RSTART, RLENGTH)
+                text = substr(text, RSTART + RLENGTH)
+                if (tolower(word) ~ /^https?:\/\//) {
+                    colon = index(word, ":")
+                    word = "tor+" tolower(substr(word, 1, colon)) substr(word, colon + 1)
+                }
+                result = result word
+            }
+            return result text
+        }
+        /^[[:space:]]*#/ { print; next }
+        /^[[:space:]]*$/ { uris = 0; print; next }
+        /^[^[:space:]]/ {
+            uris = (tolower(substr($0, 1, 5)) == "uris:")
+            if (uris) {
+                print substr($0, 1, 5) rewrite(substr($0, 6))
+                next
             }
         }
-        { print }
-    ' "$file" >"$tmp"
-	install -m 0644 "$tmp" "$file"
-	rm -f "$tmp"
+        { print (uris ? rewrite($0) : $0) }
+    ' "$1"
+}
+
+convert_sources_file() {
+	local file="$1" tmp
+	tmp="$(mktemp /tmp/apt-tor-sources.XXXXXX)" || return 1
+	if ! rewrite_sources_uris "$file" >"$tmp" ||
+		! install -m 0644 "$tmp" "$file"; then
+		rm -f -- "$tmp"
+		return 1
+	fi
+	rm -f -- "$tmp"
 }
 
 # Run a service command, logging a warning and returning non-zero on

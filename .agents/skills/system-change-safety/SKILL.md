@@ -135,7 +135,10 @@ description: >-
 - `debian/install-hardened-malloc.bash` edits `/etc/ld.so.preload` and a
   sysctl file.
 - `debian/enable-tor-transport.bash` rewrites APT sources and keeps a
-  timestamped backup.
+  timestamped backup. The initial package installation still uses the
+  original sources. In deb822 files, inspect each whitespace-delimited
+  URI and each continuation line independently. Existing Tor mirrors
+  must not suppress conversion of adjacent HTTP or HTTPS mirrors.
 - `debian/update-simplex-servers.bash` verifies official asset digests and
   probes the staged server as an unprivileged user. Keep existing SimpleX
   units and data intact. Restart only a previously active service on update.

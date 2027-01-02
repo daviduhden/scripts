@@ -83,6 +83,10 @@ description: >-
 - In `tests-format/`, stay POSIX: no arrays, `[[ ]]`, `local`, or `pipefail`.
 - Sourced `shell/` helpers must not assume they are executed; avoid `exit`
   and use `return` where appropriate.
+- For deb822 sources, keep the `URIs` field state across comments and
+  indented lines. A new field or blank line ends that state. Test mixed
+  schemes, tabs and a second pass in the isolated delivery fixtures,
+  without running APT or a network service.
 
 ### Perl-specific checks
 

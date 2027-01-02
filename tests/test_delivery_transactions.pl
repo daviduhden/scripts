@@ -117,6 +117,51 @@ SH
     }
 };
 
+subtest 'deb822 conversion covers every HTTP mirror' => sub {
+    plan skip_all => 'requires Bash and awk on Linux'
+      unless is_linux() && find_command('bash') && find_command('awk');
+    my $root    = new_tempdir('deb822-mirrors-');
+    my $source  = slurp("$REPOSITORY_ROOT/debian/enable-tor-transport.bash");
+    my $program = extract_function( $source, 'rewrite_sources_uris' );
+    my $input   = <<'DEB822';
+Types: deb
+URIs: https://one.invalid/A  http://two.invalid
+# http://comment.invalid
+ tor+https://three.invalid http://four.invalid file:/media
+Suites: stable
+X-Note: https://keep.invalid
+ https://also-keep.invalid
+
+uris:tor+http://five.invalid https://six.invalid
+DEB822
+    my $expected = <<'DEB822';
+Types: deb
+URIs: tor+https://one.invalid/A  tor+http://two.invalid
+# http://comment.invalid
+ tor+https://three.invalid tor+http://four.invalid file:/media
+Suites: stable
+X-Note: https://keep.invalid
+ https://also-keep.invalid
+
+uris:tor+http://five.invalid tor+https://six.invalid
+DEB822
+    $input    .= "\nURIs:\n\tHTTPS://seven.invalid/Path\n";
+    $expected .= "\nURIs:\n\ttor+https://seven.invalid/Path\n";
+    my $file = "$root/mirrors.sources";
+    $program .= "\n" . 'rewrite_sources_uris "$1"';
+
+    for my $iteration ( 1, 2 ) {
+        write_file( $file, $input );
+        my $run = run_command(
+            cmd     => [ 'bash', '-eu', '-c', $program, 'test', $file ],
+            timeout => 15,
+        );
+        is( $run->{returncode}, 0,         'converted the fixture' );
+        is( $run->{stdout},     $expected, "stable output on pass $iteration" );
+        $input = $run->{stdout};
+    }
+};
+
 subtest 'repository synchronization retains local Git metadata' => sub {
     plan skip_all => 'SecureBlue synchronization targets Linux'
       unless is_linux();
