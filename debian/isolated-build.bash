@@ -88,6 +88,8 @@ run_transient_build() {
 	local -a credentials=()
 	shift 2
 	if [[ -n $helper ]]; then
+		# systemd rejects the parent component in the source-tree path.
+		helper=$(readlink -e -- "$helper") || return 1
 		credentials+=(-p "LoadCredential=release-verify:$helper")
 	fi
 	systemd-run --quiet --wait --collect --pipe \

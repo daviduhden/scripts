@@ -153,8 +153,10 @@ tool is missing, report the check as skipped rather than passed.
 - Install `debian/isolated-build.bash` beside the btop and Lyrebird
   updaters. Keep the worker program limited to trusted Bash function
   declarations and pass release data as arguments. The btop fallback
-  verifier must be read-only for the worker. Keep the version probe
-  unprivileged and independent of package installation.
+  verifier must be read-only for the worker. Resolve its existing path
+  before setting `LoadCredential` because systemd rejects the parent
+  component in the source-tree path. Keep the version probe unprivileged
+  and independent of package installation.
 
 - Build the SecureBlue Arti binary from `crates/arti` in a non-recursive
   checkout. Cargo's Git installer also fetches the test corpus, whose pinned

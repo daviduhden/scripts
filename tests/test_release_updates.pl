@@ -378,7 +378,10 @@ systemd-run() {
     return "$UNIT_STATUS"
 }
 UNIT_STATUS=0
-run_transient_build sample "$FIXTURE_HELPER" "one argument"
+run_transient_build sample "$SOURCE_HELPER" "one argument"
+if run_transient_build sample "$TEST_ROOT/missing" unused >/dev/null; then
+    exit 96
+fi
 UNIT_STATUS=9
 if run_transient_build sample '' quiet >/dev/null; then exit 90; fi
 getent() { return "$LOOKUP_STATUS"; }
@@ -408,16 +411,24 @@ GROUP=$ACCOUNT
 LOGIN=/bin/bash
 if check_build_account "$ACCOUNT"; then exit 94; fi
 SH
-            PROGRAM => $program,
+            PROGRAM       => $program,
+            SOURCE_HELPER => "$ROOT/debian/../scripts/release-verify.pl",
         );
         is( $result->{returncode}, 0, 'identity checks with simulated NSS' )
           or diag $result->{stderr};
         for my $required (
-            '--wait',                '--collect',
-            'DynamicUser=yes',       'KillMode=control-group',
-            'CacheDirectory=sample', 'CacheDirectoryMode=0700',
-            'ProtectSystem=strict',  'NoNewPrivileges=yes',
-            'one argument'
+            '--wait',
+            '--collect',
+            '--pipe',
+            'DynamicUser=yes',
+            'KillMode=control-group',
+            'CacheDirectory=sample',
+            'CacheDirectoryMode=0700',
+            'ProtectSystem=strict',
+            'NoNewPrivileges=yes',
+            'one argument',
+            "LoadCredential=worker:$root/worker",
+            "LoadCredential=release-verify:$ROOT/scripts/release-verify.pl",
           )
         {
             like( $result->{stdout}, qr/^\Q$required\E$/m,
