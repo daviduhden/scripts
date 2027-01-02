@@ -64,6 +64,59 @@ subtest 'APT key checks admit exactly one approved primary key' => sub {
     }
 };
 
+subtest 'ClamAV separates daemon rotation from root scan logs' => sub {
+    plan skip_all => 'requires Bash on Linux'
+      unless is_linux() && find_command('bash');
+    my $script    = slurp("$REPOSITORY_ROOT/secureblue/setup-clamav.bash");
+    my $functions = join "\n",
+      map { extract_function( $script, $_ ) }
+      qw(prepare_log_directories render_log_rotation);
+    my $commands = <<'SH';
+CLAMAV_USER=scanner
+CLAMAV_GROUP=scans
+metadata=$2
+error() { exit 1; }
+install() { printf '%s %s %s %s\n' "$3" "$5" "$7" "$8" >&2; }
+stat() { printf '%s\n' "$metadata"; }
+prepare_log_directories "$1"
+render_log_rotation
+SH
+    my $root = new_tempdir('clamav-log-');
+    my $run  = sub {
+        return run_command(
+            cmd => [
+                'bash', '-eu',
+                '-c',   "$functions\n$commands",
+                'test', "$root/log",
+                $_[0]
+            ],
+        );
+    };
+    my $old = $run->('scanner:scans:775');
+    isnt( $old->{returncode}, 0, 'unsecured parent stops configuration' );
+    is( $old->{stdout}, '', 'no rules emitted for the old directory' );
+    my $result = $run->('root:scans:750');
+    is( $result->{returncode}, 0, 'verified parent allows setup' );
+    is(
+        $result->{stderr},
+        "0750 root scans $root/log\n0750 scanner scans $root/log/daemon\n",
+        'lock down parent before creating the service directory'
+    );
+    my ( $daemon, $scans ) = split /^\}\n/m, $result->{stdout};
+    like( $daemon, qr{/daemon/clamd\*\.log },  'new daemon logs' );
+    like( $daemon, qr/^\s+su scanner scans$/m, 'uses service identity' );
+    unlike( $scans, qr/^\s+su /m, 'root controls scan log parents' );
+
+    for my $file (qw(clamd*.log clamonacc.log periodic.log freshclam.log)) {
+        like( $scans, qr{/\Q$file\E }, 'covers current and legacy logs' );
+    }
+    for my $block ( $daemon, $scans ) {
+        like( $block, qr/^\s+daily$/m,        'daily rotation' );
+        like( $block, qr/^\s+maxsize 50M$/m,  'additional size threshold' );
+        like( $block, qr/^\s+copytruncate$/m, 'preserves open descriptors' );
+    }
+};
+
 subtest 'repository synchronization retains local Git metadata' => sub {
     plan skip_all => 'SecureBlue synchronization targets Linux'
       unless is_linux();

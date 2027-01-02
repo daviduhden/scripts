@@ -116,14 +116,26 @@ install_packages() {
 # FILESYSTEM PERMISSIONS #
 ##########################
 
+# The scan jobs run as root. On upgrades, take the old shared directory
+# out of service ownership before preparing clamd's writable subdirectory.
+prepare_log_directories() {
+	local directory=$1
+	[[ ! -L $directory ]] || error "Refusing a linked ClamAV log directory"
+	install -d -m 0750 -o root -g "$CLAMAV_GROUP" "$directory"
+	[[ $(stat -Lc '%U:%G:%a' -- "$directory") == "root:$CLAMAV_GROUP:750" ]] ||
+		error "Could not secure the ClamAV scan log directory"
+	[[ ! -L $directory/daemon ]] || error "Refusing a linked clamd log directory"
+	install -d -m 0750 -o "$CLAMAV_USER" -g "$CLAMAV_GROUP" "$directory/daemon"
+}
+
 fix_permissions() {
 	log "Fixing filesystem permissions"
 
-	# Group-writable state/log/socket directories let the clamd service
+	# Group-writable state and socket directories let the clamd service
 	# account and helper processes share them. The quarantine is root-only so
 	# detected files cannot be tampered with by the scanner account.
 	install -d -m 0775 -o "$CLAMAV_USER" -g "$CLAMAV_GROUP" /var/lib/clamav
-	install -d -m 0775 -o "$CLAMAV_USER" -g "$CLAMAV_GROUP" /var/log/clamav
+	prepare_log_directories /var/log/clamav
 	install -d -m 0775 -o "$CLAMAV_USER" -g "$CLAMAV_GROUP" /run/clamd.scan
 	install -d -m 0770 -o root -g root /var/spool/quarantine
 
@@ -249,7 +261,7 @@ configure_clamd() {
 	set_config_directive /etc/clamd.d/scan.conf \
 		User "$CLAMAV_USER"
 	set_config_directive /etc/clamd.d/scan.conf \
-		LogFile /var/log/clamav/clamd.log
+		LogFile /var/log/clamav/daemon/clamd.log
 	# ScanOnAccess only exists in ClamAV <= 0.101. On-access scanning is
 	# now enabled by OnAccessIncludePath and performed by clamonacc, so
 	# drop the obsolete directive that older runs may have written.
@@ -272,27 +284,27 @@ configure_clamd() {
 # LOG ROTATION     #
 ####################
 
+# Rotate clamd files under the account that controls their directory.
+# The scan jobs, earlier clamd logs and freshclam use root-managed parents.
+render_log_rotation() {
+	local scope
+	for scope in daemon system; do
+		if [[ $scope == daemon ]]; then
+			printf '%s\n' '/var/log/clamav/daemon/clamd*.log {'
+			printf '    su %s %s\n' "$CLAMAV_USER" "$CLAMAV_GROUP"
+		else
+			printf '%s\n' '/var/log/clamav/clamd*.log /var/log/clamav/clamonacc.log /var/log/clamav/periodic.log /var/log/freshclam.log {'
+		fi
+		# copytruncate keeps the existing file and open descriptors.
+		printf '%s\n' '    daily' '    maxsize 50M' '    rotate 7' \
+			'    missingok' '    notifempty' '    compress' \
+			'    delaycompress' '    copytruncate' '}'
+	done
+}
+
 configure_log_rotation() {
 	log "Configuring ClamAV log rotation"
-
-	# clamonacc, periodic scans and freshclam do not all
-	# honor clamd's LogFileMaxSize. The clamd*.log glob also
-	# prunes historical files created by clamd's own rotation.
-	# copytruncate lets active services keep their file
-	# descriptors while preventing unbounded growth.
-	cat >/etc/logrotate.d/clamav <<EOF
-/var/log/clamav/clamd*.log /var/log/clamav/clamonacc.log /var/log/clamav/periodic.log /var/log/freshclam.log {
-    size 50M
-    rotate 7
-    daily
-    missingok
-    notifempty
-    compress
-    delaycompress
-    copytruncate
-    create 0640 $CLAMAV_USER $CLAMAV_GROUP
-}
-EOF
+	render_log_rotation >/etc/logrotate.d/clamav
 }
 
 ######################
@@ -435,6 +447,7 @@ EOF
 
 check_prereqs() {
 	require_cmd install
+	require_cmd stat
 	require_cmd sed
 	require_cmd systemctl
 	require_cmd rpm-ostree

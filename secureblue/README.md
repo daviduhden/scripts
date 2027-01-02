@@ -55,6 +55,17 @@ Review `OWNER` and `BASE_DIR` before repository synchronization; existing
 repositories have their Git metadata replaced. Run history cleanup as the
 intended user and set `SWIVAL_PROJECT_HOME` to choose a project.
 
+After updating `setup-clamav`, rerun it on the target machine to migrate
+the log directory permissions and install the new rotation rules. Updating
+the script alone leaves the old configuration in place. The scan logs
+and earlier `clamd*.log` files stay under `/var/log/clamav`, now owned by
+root with mode 0750. Point any daemon log readers at
+`/var/log/clamav/daemon/clamd.log`. Only that subdirectory is managed by
+the ClamAV account. The SELinux log context covers both directories.
+Freshclam keeps `/var/log/freshclam.log`. Rotation runs daily or if a
+log exceeds 50 MiB when logrotate runs. Keep the system's logrotate
+schedule enabled and monitor available space between runs.
+
 Bundled service templates are documented in
 [systemd/README.md](systemd/README.md). Interactive Bash helpers are documented
 in [../shell/README.md](../shell/README.md). `update-xerj` uses the auxiliary

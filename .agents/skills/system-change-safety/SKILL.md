@@ -180,7 +180,10 @@ description: >-
   `dtc -q` suppresses expected upstream warnings without hiding errors. Never
   execute it during review or tests.
 - `secureblue/setup-clamav.bash` changes SELinux contexts, ClamAV configs,
-  units, and timers.
+  units, and timers. Verify the root-owned 0750 log parent before creating
+  clamd's writable child. Reject directory links during migration. The
+  daemon uses its own logrotate `su` rule. Never grant that account write
+  access to `/var/log` to rotate freshclam, or to root scan logs.
 - `secureblue/sync-gh-repos.bash` replaces Git metadata and restores from a
   backup on error.
 - `openbsd/sysupgrade-current.ksh` runs `sysmerge`, `dbupdate`, package

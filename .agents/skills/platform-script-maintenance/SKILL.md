@@ -264,6 +264,11 @@ tool is missing, report the check as skipped rather than passed.
   only applies to ClamAV <= 0.101. Current releases enable on-access scanning
   through `OnAccessIncludePath`, with `clamonacc` performing the scans, so
   reruns must also delete the obsolete directive left by older configurations.
+  Keep `/var/log/clamav` root-owned and non-writable by the service.
+  Check existing directory ownership and mode after migration. Keep
+  `clamd.log` in its daemon subdirectory under the existing SELinux
+  mapping. Only that directory uses the resolved service identity for
+  rotation. Keep the previous daemon logs in the root-managed rule.
 - A script was added to the directory but not to `*_SCRIPTS` or the README.
 - A source script is missing its extension, or an installed name still
   contains `.bash`, `.ksh`, `.sh`, `.pl`, or a bundled `.yaml` suffix.

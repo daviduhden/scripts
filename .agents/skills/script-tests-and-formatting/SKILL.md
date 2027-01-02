@@ -67,6 +67,10 @@ Exercise SQLite migration order and corruption with
 target also creates a private socket-only PostgreSQL cluster and tests the
 ordinary owner against separate source and rehearsal databases. Run it
 unprivileged in a disposable workspace. Keep it out of portable regressions.
+Check the generated ClamAV rotation rules through the delivery transaction
+suite. Stub directory installation and metadata queries. Exercise both
+the old writable parent and the verified root-owned replacement without
+starting a service, writing system files or rotating real logs.
 Share `tests/fixtures/ai-cli-contract.csv` across Linux and Windows tests.
 When changing the POSIX installer, interrupt a publication between its
 two renames and assert the resulting file and owner records.
