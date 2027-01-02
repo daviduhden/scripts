@@ -70,6 +70,12 @@ and authentication data stay in place. The preview does not launch OpenCode.
 [OpenCode session commands](https://opencode.ai/docs/cli/commands/#session) ·
 [OpenCode credential storage](https://opencode.ai/docs/cli/providers/#storage)
 
+For Swival cleanup, use an absolute project path without symbolic links
+or trailing slashes. Preview and removal reject a linked `.swival`
+directory, linked ancestors or links in the selected history entries.
+Keep the project idle during cleanup. The tool works relative to the
+verified state directory and preserves unrelated configuration files.
+
 Examples from the repository root:
 
 ```bash

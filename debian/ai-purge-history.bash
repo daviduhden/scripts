@@ -240,6 +240,38 @@ EOF
 	remove_history_files "$OPENCODE_STATE_HOME/prompt-history.jsonl"
 }
 
+# Pin the verified project state as the working directory for this batch.
+# Never resolve the project path again while removing individual entries.
+purge_swival_history() {
+	typeset state physical entry
+	state="$SWIVAL_PROJECT_HOME/.swival"
+	history_no_symlinks "$state" || return 1
+	[ -e "$state" ] || return 0
+	(
+		cd -P "$state" || exit 1
+		physical=$(pwd -P) || exit 1
+		if [ "$physical" != "$state" ]; then
+			printf '%s\n' '[ERROR] Swival project path changed.' >&2
+			exit 1
+		fi
+		set -- HISTORY.md HISTORY.md.lock continue.md repl_history memory cache.db audit
+		for entry in "$@"; do
+			if [ -L "./$entry" ]; then
+				printf '[ERROR] Refusing linked Swival entry: %s\n' "$entry" >&2
+				exit 1
+			fi
+		done
+		for entry in "$@"; do
+			[ -e "./$entry" ] || continue
+			if [ "$DRY_RUN" -eq 1 ]; then
+				printf '[DRY-RUN] would remove: %s/%s\n' "$state" "$entry"
+			else
+				/bin/rm -rf -- "./$entry" || exit 1
+			fi
+		done
+	)
+}
+
 if selected opencode; then purge_opencode_history; fi
 if selected claude; then purge_claude_history; fi
 if selected codex; then
@@ -249,16 +281,7 @@ if selected copilot; then
 	remove_paths "$COPILOT_HOME/session-state" "$COPILOT_HOME/logs"
 fi
 if selected crush; then remove_paths "$CRUSH_DATA_HOME"; fi
-if selected swival; then
-	remove_paths \
-		"$SWIVAL_PROJECT_HOME/.swival/HISTORY.md" \
-		"$SWIVAL_PROJECT_HOME/.swival/HISTORY.md.lock" \
-		"$SWIVAL_PROJECT_HOME/.swival/continue.md" \
-		"$SWIVAL_PROJECT_HOME/.swival/repl_history" \
-		"$SWIVAL_PROJECT_HOME/.swival/memory" \
-		"$SWIVAL_PROJECT_HOME/.swival/cache.db" \
-		"$SWIVAL_PROJECT_HOME/.swival/audit"
-fi
+if selected swival; then purge_swival_history; fi
 
 if [ "$DRY_RUN" -eq 1 ]; then
 	printf '%s\n' "Dry run complete; no files were removed."

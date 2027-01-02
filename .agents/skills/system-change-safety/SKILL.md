@@ -127,6 +127,11 @@ description: >-
   tree also contains auto memory and must never be removed wholesale.
   Reject symbolic links or reparse points on transcript paths and their
   ancestors in both preview and deletion.
+  Swival cleanup on Debian, SecureBlue and OpenBSD verifies the entire
+  project state path, changes into the physical directory in a subshell
+  and checks all seven fixed entries before the first removal. Keep the
+  deletion operands relative to that directory. Use disposable fixtures
+  for both the preview and removal paths.
   Apply individual agent selectors before discovering or deleting targets.
   OpenCode 2 stores credentials in the same SQLite database as sessions.
   Preserve the database and its WAL/SHM files. Use the documented session

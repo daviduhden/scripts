@@ -162,6 +162,51 @@ DEB822
     }
 };
 
+subtest 'Swival cleanup confines preview and removal to one project' => sub {
+    for my $family (qw(debian secureblue openbsd)) {
+        subtest $family => sub {
+            my $suffix = $family eq 'openbsd' ? 'ksh' : 'bash';
+            my $shell  = find_command($suffix);
+            plan skip_all => "$suffix required" unless $shell;
+            my $script  = "$REPOSITORY_ROOT/$family/ai-purge-history.$suffix";
+            my $root    = new_tempdir('swival-cleanup-');
+            my $project = "$root/sample project";
+            my $state   = "$project/.swival";
+            my $run     = sub {
+                return run_command(
+                    cmd => [ $shell, $script, '--swival', @_ ],
+                    env => env_with(
+                        HOME                => $root,
+                        SWIVAL_PROJECT_HOME => $project,
+                        DRY_RUN             => 0,
+                    ),
+                    timeout => 15,
+                );
+            };
+            make_path($project);
+            is( $run->('--dry-run')->{returncode}, 0, 'missing state is fine' );
+            symlink 'absent', $state or die "symlink: $!";
+            isnt( $run->('--dry-run')->{returncode}, 0, 'refuses a link' );
+            unlink $state or die "unlink: $!";
+            write_file( "$state/HISTORY.md",  "history\n" );
+            write_file( "$state/config.toml", "# retained\n" );
+            write_file( "$state/memory/item", "fixture\n" );
+            symlink 'absent', "$state/audit" or die "symlink: $!";
+            isnt( $run->()->{returncode}, 0, 'refuses linked state entries' );
+            ok( -f "$state/HISTORY.md", 'no removal before validation' );
+            unlink "$state/audit" or die "unlink: $!";
+            my $preview = $run->('--dry-run');
+            is( $preview->{returncode}, 0, 'preview succeeds' );
+            like( $preview->{stdout}, qr/HISTORY\.md/, 'reports history' );
+            ok( -f "$state/HISTORY.md", 'preview preserves history' );
+            is( $run->()->{returncode}, 0, 'cleans the isolated fixture' );
+            ok( !-e "$state/HISTORY.md" && !-d "$state/memory",
+                'clears only selected history' );
+            ok( -f "$state/config.toml", 'preserves configuration' );
+        };
+    }
+};
+
 subtest 'repository synchronization retains local Git metadata' => sub {
     plan skip_all => 'SecureBlue synchronization targets Linux'
       unless is_linux();

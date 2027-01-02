@@ -87,6 +87,9 @@ description: >-
   indented lines. A new field or blank line ends that state. Test mixed
   schemes, tabs and a second pass in the isolated delivery fixtures,
   without running APT or a network service.
+- Keep the three `purge_swival_history` functions equivalent. Verify
+  `pwd -P` after `cd -P` inside a subshell. Use only a fixed argument
+  list there, and keep the OpenBSD implementation compatible with ksh.
 
 ### Perl-specific checks
 
