@@ -459,6 +459,31 @@ SH
     is( slurp($output), "fixture\n", 'output checks leave the file intact' );
 };
 
+subtest 'btop checks the isolated probe exit status' => sub {
+    my $root  = new_tempdir('release-btop-probe-');
+    my $probe = <<'SH';
+type() { printf '%s\n' /fixture/btop; }
+run_isolated_build() {
+    printf 'btop version: v1.2.3\nother version: v9.9.9\n'
+    return "$PROBE_STATUS"
+}
+if is_up_to_date v1.2.3; then exit 0; fi
+exit 90
+SH
+    my $run = sub {
+        return run_shell( $root, 'debian/update-btop.bash', $probe,
+            PROBE_STATUS => $_[0] );
+    };
+    is( $run->(0)->{returncode}, 0, 'use the first version on success' );
+    my $failed = $run->(7);
+    is( $failed->{returncode}, 1, 'a failed probe stops the updater' );
+    like(
+        $failed->{stderr},
+        qr/Cannot check the installed btop version/,
+        'do not convert a probe failure into an installation request'
+    );
+};
+
 subtest 'btop fallback requires exact safe source tree' => sub {
     for my $kind (qw(valid traversal duplicate link hardlink wrong-root)) {
         subtest $kind => sub {

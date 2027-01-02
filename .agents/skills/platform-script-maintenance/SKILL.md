@@ -156,7 +156,8 @@ tool is missing, report the check as skipped rather than passed.
   verifier must be read-only for the worker. Resolve its existing path
   before setting `LoadCredential` because systemd rejects the parent
   component in the source-tree path. Keep the version probe unprivileged
-  and independent of package installation.
+  and independent of package installation. Read its output to EOF and
+  reject a failed unit even when it printed a version first.
 
 - Build the SecureBlue Arti binary from `crates/arti` in a non-recursive
   checkout. Cargo's Git installer also fetches the test corpus, whose pinned

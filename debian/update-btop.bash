@@ -91,12 +91,12 @@ get_latest_tag() {
 get_current_version() {
 	local executable
 	if executable=$(type -P btop); then
-		run_isolated_build "$(declare -f build_worker)" '' version "$executable" 2>/dev/null | awk \
-			'match($0,/v?[0-9]+\.[0-9]+\.[0-9]+/){
+		run_isolated_build "$(declare -f build_worker)" '' version "$executable" | awk \
+			'!seen && match($0,/v?[0-9]+\.[0-9]+\.[0-9]+/){
 				ver=substr($0,RSTART,RLENGTH);
 				sub(/^v/,"",ver);
 				print ver;
-				exit}'
+				seen=1}'
 	fi
 }
 
@@ -247,7 +247,7 @@ is_up_to_date() {
 	local latest_stripped current
 
 	latest_stripped="${latest_tag#v}"
-	current="$(get_current_version || true)"
+	current="$(get_current_version)" || error "Cannot check the installed btop version in isolation."
 	if [[ -n $current ]]; then
 		log "Currently installed btop version: ${current}"
 		if [[ $current == "$latest_stripped" ||
